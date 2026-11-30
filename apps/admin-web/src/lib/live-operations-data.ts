@@ -88,16 +88,22 @@ function locationFromAlert(alert: Doc<"emergencyAlerts">) {
   return "Unknown location";
 }
 
+/** Label for the one-click next step in each workflow (matches the pages). */
 function actionForStatus(status: string) {
-  if (status === "active" || status === "pending") {
-    return "Acknowledge";
+  switch (status) {
+    case "active":
+      return "Mark responding";
+    case "responding":
+      return "Mark resolved";
+    case "pending":
+      return "Start investigating";
+    case "investigating":
+      return "Mark resolved";
+    case "resolved":
+      return "Close report";
+    default:
+      return "Closed";
   }
-
-  if (status === "responding" || status === "investigating") {
-    return "Follow up";
-  }
-
-  return "Review";
 }
 
 export function emergencyAlertRows(alerts: Array<Doc<"emergencyAlerts">>): DataTableRow[] {
@@ -133,14 +139,14 @@ export function crimeReportRows(reports: Array<AdminCrimeReport>): DataTableRow[
 export function missingReportRows(reports: Array<Doc<"missingReports">>): DataTableRow[] {
   return reports.map((report) => ({
     id: report._id,
-    action: report.status === "approved" ? "Open" : "Review",
+    action: report.status === "pending" ? "Approve & publish" : formatLabel(report.status),
     cells: [
       shortId("MR", report._id),
       formatLabel(report.reportType),
-      report.lastSeenLocation ?? "Unknown location",
+      report.region ?? report.lastSeenLocation ?? "Unknown location",
       formatLabel(report.status),
       timeAgo(report._creationTime),
-      report.status === "approved" ? "Open" : "Review",
+      report.status === "pending" ? "Approve & publish" : formatLabel(report.status),
     ],
   }));
 }
@@ -193,7 +199,7 @@ export function userRows(users: Array<Doc<"users">>): DataTableRow[] {
 export function regionRows(regions: Array<Doc<"regions">>): DataTableRow[] {
   return regions.map((region) => ({
     id: region._id,
-    action: "Review",
+    action: "—",
     cells: [
       region.name,
       region.description ??
@@ -201,7 +207,6 @@ export function regionRows(regions: Array<Doc<"regions">>): DataTableRow[] {
           ? `${region.centerLatitude.toFixed(2)}, ${region.centerLongitude.toFixed(2)}`
           : "Center unset"),
       region.centerLatitude !== undefined ? "Mapped" : "Setup needed",
-      "Review",
     ],
   }));
 }

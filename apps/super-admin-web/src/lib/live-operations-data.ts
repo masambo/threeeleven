@@ -88,16 +88,22 @@ function locationFromAlert(alert: Doc<"emergencyAlerts">) {
   return "Unknown location";
 }
 
+/** Label for the one-click next step in each workflow (matches the pages). */
 function actionForStatus(status: string) {
-  if (status === "active" || status === "pending") {
-    return "Dispatch";
+  switch (status) {
+    case "active":
+      return "Mark responding";
+    case "responding":
+      return "Mark resolved";
+    case "pending":
+      return "Start investigating";
+    case "investigating":
+      return "Mark resolved";
+    case "resolved":
+      return "Close report";
+    default:
+      return "Closed";
   }
-
-  if (status === "responding" || status === "investigating") {
-    return "Track";
-  }
-
-  return "Review";
 }
 
 export function emergencyAlertRows(alerts: Array<Doc<"emergencyAlerts">>): DataTableRow[] {
@@ -193,7 +199,7 @@ export function userRows(users: Array<Doc<"users">>): DataTableRow[] {
 export function regionRows(regions: Array<Doc<"regions">>): DataTableRow[] {
   return regions.map((region) => ({
     id: region._id,
-    action: "Review",
+    action: "",
     cells: [
       region.name,
       region.description ??
@@ -201,28 +207,24 @@ export function regionRows(regions: Array<Doc<"regions">>): DataTableRow[] {
           ? `${region.centerLatitude.toFixed(2)}, ${region.centerLongitude.toFixed(2)}`
           : "Center unset"),
       region.centerLatitude !== undefined ? "Mapped" : "Setup needed",
-      "Review",
     ],
   }));
 }
 
 export function dashboardMetrics({
-  crimeReports,
   emergencyAlerts,
   regions,
+  reportCounts,
   safetyAlerts,
 }: {
-  crimeReports: Array<AdminCrimeReport>;
   emergencyAlerts: Array<Doc<"emergencyAlerts">>;
   regions: Array<Doc<"regions">>;
+  /** From `crimeReports.counts`, so totals don't depend on loaded rows. */
+  reportCounts: { pending: number; criticalOpen: number } | undefined;
   safetyAlerts: Array<Doc<"safetyAlerts">>;
 }) {
-  const pendingReports = crimeReports.filter(
-    (report) => report.status === "pending",
-  ).length;
-  const criticalReports = crimeReports.filter(
-    (report) => report.severity.toLowerCase() === "critical",
-  ).length;
+  const pendingReports = reportCounts?.pending;
+  const criticalReports = reportCounts?.criticalOpen;
   const regionalAlerts = safetyAlerts.filter(
     (alert) => alert.region !== undefined,
   ).length;
@@ -236,8 +238,9 @@ export function dashboardMetrics({
     },
     {
       label: "Pending reports",
-      value: String(pendingReports),
-      trend: `${criticalReports} critical`,
+      value: pendingReports === undefined ? "…" : String(pendingReports),
+      trend:
+        criticalReports === undefined ? "" : `${criticalReports} critical open`,
       tone: "warning",
     },
     {

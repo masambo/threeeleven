@@ -15,29 +15,21 @@ export default function DashboardPage() {
     api.emergencyAlerts.activeForAdmin,
     LIST_PAGE_ARGS,
   );
-  const crimeReportsResult = useQuery(
-    api.crimeReports.listForAdmin,
-    LIST_PAGE_ARGS,
-  );
+  const reportCounts = useQuery(api.crimeReports.counts);
   const safetyAlertsResult = useQuery(
     api.safetyAlerts.listForAdmin,
     LIST_PAGE_ARGS,
   );
   const regions = useQuery(api.regions.list);
-  const users = useQuery(api.users.listForAdmin, { limit: 100 });
+  const userCounts = useQuery(api.users.counts);
 
   const emergencyAlerts = pageItems(emergencyAlertsResult);
-  const crimeReports = pageItems(crimeReportsResult);
   const safetyAlerts = pageItems(safetyAlertsResult);
   const regionItems = regions ?? [];
-  const userItems = users ?? [];
-  const admins = userItems.filter(
-    (user) => user.role === "admin" || user.role === "super_admin",
-  ).length;
 
   const metrics = dashboardMetrics({
-    crimeReports,
     emergencyAlerts,
+    reportCounts,
     regions: regionItems,
     safetyAlerts,
   });
@@ -60,7 +52,16 @@ export default function DashboardPage() {
 
       <div className="grid gap-4 md:grid-cols-3">
         <MetricCard label="Regions monitored" tone="brand" value={String(regionItems.length)} />
-        <MetricCard label="Admins active" tone="safety" value={String(admins)} />
+        <MetricCard
+          label="Admins"
+          tone="safety"
+          trend={
+            userCounts?.withoutRegion
+              ? `${userCounts.withoutRegion} need a region`
+              : undefined
+          }
+          value={userCounts ? String(userCounts.admins) : "…"}
+        />
         <MetricCard
           label="Open escalations"
           tone="emergency"

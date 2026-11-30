@@ -1,78 +1,122 @@
 "use client";
 
 import { api } from "@311-security/backend/convex/_generated/api";
-import type { Id } from "@311-security/backend/convex/_generated/dataModel";
-import { useMutation, useQuery } from "convex/react";
-import { Filter } from "lucide-react";
+import type { Doc, Id } from "@311-security/backend/convex/_generated/dataModel";
+import { usePaginatedQuery, useMutation, useQuery } from "convex/react";
 import { useState } from "react";
-import { DataTable } from "@/components/operations/data-table";
+import { DataTable, loadMoreFrom } from "@/components/operations/data-table";
 import { MetricCard } from "@/components/operations/metric-card";
 import { PageHeader } from "@/components/operations/page-header";
+import { useAction } from "@/components/operations/toast";
 import type { DataTableRow } from "@/lib/table-rows";
-import {
-  LIST_PAGE_ARGS,
-  crimeMetrics,
-  crimeReportRows,
-  pageItems,
-} from "@/lib/live-operations-data";
+import { crimeReportRows, formatLabel } from "@/lib/live-operations-data";
+
+type ReportStatus = Doc<"crimeReports">["status"];
+const STATUS_FILTERS: Array<ReportStatus | "all"> = [
+  "all",
+  "pending",
+  "investigating",
+  "resolved",
+  "closed",
+];
+
+const NEXT_STATUS: Partial<Record<ReportStatus, ReportStatus>> = {
+  pending: "investigating",
+  investigating: "resolved",
+  resolved: "closed",
+};
+
+function countLabel(value: number | undefined, capped: boolean | undefined) {
+  if (value === undefined) return "…";
+  return capped && value >= 1000 ? "1000+" : String(value);
+}
 
 export default function ReportsPage() {
   const updateStatus = useMutation(api.crimeReports.updateStatus);
-  const [isUpdating, setIsUpdating] = useState(false);
-  const crimeReportsResult = useQuery(
+  const { run, isRunning } = useAction();
+  const [statusFilter, setStatusFilter] = useState<ReportStatus | "all">("all");
+  const reports = usePaginatedQuery(
     api.crimeReports.listForAdmin,
-    LIST_PAGE_ARGS,
+    statusFilter === "all" ? {} : { status: statusFilter },
+    { initialNumItems: 25 },
   );
-  const crimeReports = pageItems(crimeReportsResult);
-  const metrics = crimeMetrics(crimeReports);
+  const counts = useQuery(api.crimeReports.counts);
 
-  const handleAction = async (row: DataTableRow) => {
-    const reportId = row.id as Id<"crimeReports">;
-    const report = crimeReports.find((item) => item._id === reportId);
-    if (!report || isUpdating) {
+  const handleAction = (row: DataTableRow) => {
+    const report = reports.results.find((item) => item._id === row.id);
+    const nextStatus = report ? NEXT_STATUS[report.status] : undefined;
+    if (!report || !nextStatus) {
       return;
     }
-
-    const nextStatus =
-      report.status === "pending"
-        ? "investigating"
-        : report.status === "investigating"
-          ? "resolved"
-          : "closed";
-
-    setIsUpdating(true);
-    try {
-      await updateStatus({ reportId, status: nextStatus });
-    } finally {
-      setIsUpdating(false);
-    }
+    void run(
+      () =>
+        updateStatus({
+          reportId: row.id as Id<"crimeReports">,
+          status: nextStatus,
+        }),
+      `Report ${row.cells[0]} marked ${formatLabel(nextStatus).toLowerCase()}`,
+    );
   };
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader eyebrow="Report management" title="Crime Reports">
-        <button
-          className="inline-flex h-10 items-center gap-2 rounded-md border border-[var(--color-operations-border)] px-3 text-sm font-bold text-slate-200 transition hover:border-[var(--color-brand)] hover:text-[var(--color-brand)]"
-          type="button"
-        >
-          <Filter aria-hidden size={16} />
-          Filters
-        </button>
+        <label className="flex items-center gap-2 text-sm font-medium text-slate-600">
+          Status
+          <select
+            className="h-10 rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+            onChange={(event) =>
+              setStatusFilter(event.target.value as ReportStatus | "all")
+            }
+            value={statusFilter}
+          >
+            {STATUS_FILTERS.map((status) => (
+              <option key={status} value={status}>
+                {status === "all" ? "All statuses" : formatLabel(status)}
+              </option>
+            ))}
+          </select>
+        </label>
       </PageHeader>
 
-      <div className="grid gap-4 md:grid-cols-4">
-        <MetricCard label="Pending" tone="warning" value={metrics.pending} />
-        <MetricCard label="Investigating" tone="brand" value={metrics.investigating} />
-        <MetricCard label="Resolved" tone="safety" value={metrics.resolved} />
-        <MetricCard label="Critical" tone="emergency" value={metrics.critical} />
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+        <MetricCard
+          label="Pending"
+          tone="warning"
+          value={countLabel(counts?.pending, counts?.capped)}
+        />
+        <MetricCard
+          label="Investigating"
+          tone="brand"
+          value={countLabel(counts?.investigating, counts?.capped)}
+        />
+        <MetricCard
+          label="Resolved"
+          tone="safety"
+          value={countLabel(counts?.resolved, counts?.capped)}
+        />
+        <MetricCard
+          label="Critical (open)"
+          tone="emergency"
+          value={countLabel(counts?.criticalOpen, counts?.capped)}
+        />
       </div>
 
       <DataTable
         columns={["ID", "Type", "Region", "Status", "Severity", "Action"]}
-        emptyMessage="No crime reports in the current admin queue"
-        isLoading={crimeReportsResult === undefined}
+        emptyMessage={
+          statusFilter === "all"
+            ? "No crime reports in your region yet"
+            : `No ${statusFilter} reports`
+        }
+        isActionDisabled={(row) => {
+          const report = reports.results.find((item) => item._id === row.id);
+          return isRunning || !report || NEXT_STATUS[report.status] === undefined;
+        }}
+        isLoading={reports.status === "LoadingFirstPage"}
+        loadMore={loadMoreFrom(reports)}
         onAction={handleAction}
-        rows={crimeReportRows(crimeReports)}
+        rows={crimeReportRows(reports.results)}
       />
     </div>
   );

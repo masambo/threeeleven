@@ -79,16 +79,21 @@ export function adminRegionScope(admin: Doc<"users">): string | undefined {
 }
 
 /**
- * Throws unless `admin` may act on a record in `recordRegion`. Records with no
- * region are open to every admin so that nothing (e.g. an SOS from a user who
- * never set a region) goes unseen.
+ * Throws unless `admin` may act on a record in `recordRegion`. By default
+ * records with no region are open to every admin so that nothing (e.g. an SOS
+ * from a user who never set a region) goes unseen; pass
+ * `allowUnassigned: false` for national records only super admins manage.
  */
 export function assertAdminCanAccessRegion(
   admin: Doc<"users">,
   recordRegion: string | undefined,
+  { allowUnassigned = true }: { allowUnassigned?: boolean } = {},
 ) {
   const scope = adminRegionScope(admin);
-  if (scope !== undefined && recordRegion !== undefined && recordRegion !== scope) {
-    throw new Error("Unauthorized");
+  if (scope === undefined) {
+    return;
+  }
+  if (recordRegion === undefined ? !allowUnassigned : recordRegion !== scope) {
+    throw new Error("This record belongs to another region");
   }
 }

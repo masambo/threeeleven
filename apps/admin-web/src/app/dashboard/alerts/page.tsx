@@ -2,7 +2,7 @@
 
 import { api } from "@311-security/backend/convex/_generated/api";
 import type { Id } from "@311-security/backend/convex/_generated/dataModel";
-import { useMutation, useQuery } from "convex/react";
+import { usePaginatedQuery, useMutation, useQuery } from "convex/react";
 import { ImagePlus, Megaphone, Plus } from "lucide-react";
 import { useState } from "react";
 import {
@@ -11,59 +11,68 @@ import {
   ModalField,
   modalInputClassName,
 } from "@/components/operations/action-modal";
-import { DataTable } from "@/components/operations/data-table";
+import { DataTable, loadMoreFrom } from "@/components/operations/data-table";
 import { MetricCard } from "@/components/operations/metric-card";
 import { PageHeader } from "@/components/operations/page-header";
+import { useAction, useToast } from "@/components/operations/toast";
 import type { DataTableRow } from "@/lib/table-rows";
-import {
-  LIST_PAGE_ARGS,
-  pageItems,
-  safetyAlertRows,
-  safetyMetrics,
-} from "@/lib/live-operations-data";
+import { safetyAlertRows, safetyMetrics } from "@/lib/live-operations-data";
 
 export default function AlertsPage() {
   const createAlert = useMutation(api.safetyAlerts.create);
   const generateUploadUrl = useMutation(api.storage.generateUploadUrl);
   const setActive = useMutation(api.safetyAlerts.setActive);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const { run, isRunning: isSubmitting } = useAction();
+  const { showToast } = useToast();
+  const profile = useQuery(api.users.current);
+  const regions = useQuery(api.regions.list);
+  // Regional admins always publish to their own region.
+  const lockedRegion = profile?.role === "admin" ? profile.region : undefined;
+  const regionNames = (regions ?? []).map((item) => item.name);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [message, setMessage] = useState("");
   const [region, setRegion] = useState("Khomas");
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
   const [selectedImagePreview, setSelectedImagePreview] = useState<string | null>(null);
-  const safetyAlertsResult = useQuery(
+  const alerts = usePaginatedQuery(
     api.safetyAlerts.listForAdmin,
-    LIST_PAGE_ARGS,
+    {},
+    { initialNumItems: 25 },
   );
-  const safetyAlerts = pageItems(safetyAlertsResult);
+  const safetyAlerts = alerts.results;
   const metrics = safetyMetrics(safetyAlerts);
 
-  const handleAction = async (row: DataTableRow) => {
+  const handleAction = (row: DataTableRow) => {
     const alert = safetyAlerts.find((item) => item._id === row.id);
-    if (!alert || isSubmitting) {
+    if (!alert) {
       return;
     }
-
-    setIsSubmitting(true);
-    try {
-      await setActive({
-        alertId: row.id as Id<"safetyAlerts">,
-        isActive: !alert.isActive,
-      });
-    } finally {
-      setIsSubmitting(false);
-    }
+    void run(
+      () =>
+        setActive({
+          alertId: row.id as Id<"safetyAlerts">,
+          isActive: !alert.isActive,
+        }),
+      `“${alert.title}” ${alert.isActive ? "deactivated" : "reactivated"}`,
+    );
   };
 
-  const handleCreate = async () => {
-    if (!title.trim() || !message.trim() || selectedImage === null || isSubmitting) {
+  const handleCreate = () => {
+    const targetRegion = lockedRegion ?? region;
+    const problem = !title.trim()
+      ? "Add a title."
+      : !message.trim()
+        ? "Add a message."
+        : selectedImage === null
+          ? "Choose an image for the alert."
+          : null;
+    if (problem || selectedImage === null) {
+      showToast(problem ?? "Choose an image for the alert.", "error");
       return;
     }
 
-    setIsSubmitting(true);
-    try {
+    void run(async () => {
       const uploadUrl = await generateUploadUrl({});
       const uploadResponse = await fetch(uploadUrl, {
         body: selectedImage,
@@ -74,7 +83,7 @@ export default function AlertsPage() {
       });
 
       if (!uploadResponse.ok) {
-        throw new Error("Image upload failed");
+        throw new Error("Image upload failed. Check your connection and try again.");
       }
 
       const { storageId } = (await uploadResponse.json()) as {
@@ -85,21 +94,16 @@ export default function AlertsPage() {
         type: "public_safety",
         title: title.trim(),
         message: message.trim(),
-        region,
+        region: targetRegion,
         imageIds: [storageId],
         severity: "warning",
         priority: "high",
       });
       setTitle("");
       setMessage("");
-      setSelectedImage(null);
-      setSelectedImagePreview(null);
+      handleImageChange(undefined);
       setIsModalOpen(false);
-    } catch (error) {
-      window.alert(error instanceof Error ? error.message : "Could not publish alert");
-    } finally {
-      setIsSubmitting(false);
-    }
+    }, `Alert published to ${targetRegion}`);
   };
 
   const handleImageChange = (file: File | undefined) => {
@@ -144,7 +148,9 @@ export default function AlertsPage() {
       <DataTable
         columns={["ID", "Title", "Region", "Severity", "Priority", "Action"]}
         emptyMessage="No safety alerts have been published"
-        isLoading={safetyAlertsResult === undefined}
+        isActionDisabled={() => isSubmitting}
+        isLoading={alerts.status === "LoadingFirstPage"}
+        loadMore={loadMoreFrom(alerts)}
         onAction={handleAction}
         rows={safetyAlertRows(safetyAlerts)}
       />
@@ -173,14 +179,31 @@ export default function AlertsPage() {
             />
           </ModalField>
           <ModalField label="Region">
-            <input
-              className={modalInputClassName()}
-              onChange={(event) => setRegion(event.target.value)}
-              value={region}
-            />
+            {lockedRegion !== undefined ? (
+              <input
+                className={`${modalInputClassName()} bg-slate-50 text-slate-600`}
+                readOnly
+                value={lockedRegion}
+              />
+            ) : (
+              <select
+                className={modalInputClassName()}
+                onChange={(event) => setRegion(event.target.value)}
+                value={regionNames.includes(region) ? region : ""}
+              >
+                <option disabled value="">
+                  Choose a region
+                </option>
+                {regionNames.map((regionName) => (
+                  <option key={regionName} value={regionName}>
+                    {regionName}
+                  </option>
+                ))}
+              </select>
+            )}
           </ModalField>
           <ModalField label="Alert image">
-            <label className="flex min-h-36 cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-[var(--color-operations-border)] bg-[#061927] p-4 text-center transition hover:border-[var(--color-brand)]">
+            <label className="flex min-h-36 cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-center transition hover:border-blue-400">
               {selectedImagePreview ? (
                 <span
                   aria-label="Selected alert"
@@ -190,13 +213,13 @@ export default function AlertsPage() {
                 />
               ) : (
                 <>
-                  <span className="grid h-11 w-11 place-items-center rounded-md bg-[var(--color-brand)]/10 text-[var(--color-brand)]">
+                  <span className="grid h-11 w-11 place-items-center rounded-md bg-blue-50 text-blue-600">
                     <ImagePlus aria-hidden size={22} />
                   </span>
-                  <span className="text-sm font-semibold text-white">
+                  <span className="text-sm font-semibold text-slate-900">
                     Upload a safety alert image
                   </span>
-                  <span className="text-xs text-slate-400">
+                  <span className="text-xs text-slate-500">
                     JPG, PNG, or WebP image required before publishing
                   </span>
                 </>
@@ -209,7 +232,7 @@ export default function AlertsPage() {
               />
             </label>
             {selectedImage ? (
-              <p className="text-xs font-semibold text-slate-400">
+              <p className="text-xs font-semibold text-slate-500">
                 Selected: {selectedImage.name}
               </p>
             ) : null}
@@ -221,7 +244,7 @@ export default function AlertsPage() {
             setIsModalOpen(false);
             handleImageChange(undefined);
           }}
-          onSubmit={() => void handleCreate()}
+          onSubmit={handleCreate}
           submitLabel={selectedImage ? "Publish alert" : "Upload image first"}
         />
       </ActionModal>

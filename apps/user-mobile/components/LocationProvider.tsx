@@ -59,6 +59,8 @@ export function useLocationContext(): LocationContextValue {
 export function LocationProvider({ children }: { children: ReactNode }) {
   const upsertLocation = useMutation(api.userLocations.upsertMine);
   const clearLocation = useMutation(api.userLocations.clearMine);
+  const syncProfile = useMutation(api.users.syncProfile);
+  const lastSyncedRegion = useRef<string | null>(null);
 
   const [location, setLocation] = useState<CurrentLocation | null>(null);
   const [place, setPlace] = useState<PlaceName | null>(null);
@@ -99,11 +101,20 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       ) {
         lastGeocoded.current = point;
         void describePlace(point).then((name) => {
-          if (name) setPlace(name);
+          if (!name) return;
+          setPlace(name);
+          // Keep the profile's region current so SOS alerts and reports
+          // reach the right regional admins.
+          if (name.region && name.region !== lastSyncedRegion.current) {
+            lastSyncedRegion.current = name.region;
+            void syncProfile({ region: name.region }).catch(() => {
+              lastSyncedRegion.current = null;
+            });
+          }
         });
       }
     },
-    [upsertLocation],
+    [syncProfile, upsertLocation],
   );
 
   useEffect(() => {

@@ -3,10 +3,10 @@
 import { api } from "@311-security/backend/convex/_generated/api";
 import type { Id } from "@311-security/backend/convex/_generated/dataModel";
 import { useMutation, useQuery } from "convex/react";
-import { useState } from "react";
 import { DataTable } from "@/components/operations/data-table";
 import { MetricCard } from "@/components/operations/metric-card";
 import { PageHeader } from "@/components/operations/page-header";
+import { useAction } from "@/components/operations/toast";
 import type { DataTableRow } from "@/lib/table-rows";
 import {
   LIST_PAGE_ARGS,
@@ -17,7 +17,7 @@ import {
 
 export default function EmergenciesPage() {
   const updateStatus = useMutation(api.emergencyAlerts.updateStatus);
-  const [isUpdating, setIsUpdating] = useState(false);
+  const { run, isRunning } = useAction();
   const emergencyAlertsResult = useQuery(
     api.emergencyAlerts.activeForAdmin,
     LIST_PAGE_ARGS,
@@ -25,25 +25,22 @@ export default function EmergenciesPage() {
   const emergencyAlerts = pageItems(emergencyAlertsResult);
   const metrics = emergencyMetrics(emergencyAlerts);
 
-  const handleAction = async (row: DataTableRow) => {
+  const handleAction = (row: DataTableRow) => {
     const alert = emergencyAlerts.find((item) => item._id === row.id);
-    if (!alert || isUpdating) {
+    if (!alert) {
       return;
     }
-
-    const nextStatus =
-      alert.status === "active"
-        ? "responding"
-        : alert.status === "responding"
-          ? "resolved"
-          : "false_alarm";
-
-    setIsUpdating(true);
-    try {
-      await updateStatus({ alertId: row.id as Id<"emergencyAlerts">, status: nextStatus });
-    } finally {
-      setIsUpdating(false);
-    }
+    const nextStatus = alert.status === "active" ? "responding" : "resolved";
+    void run(
+      () =>
+        updateStatus({
+          alertId: row.id as Id<"emergencyAlerts">,
+          status: nextStatus,
+        }),
+      nextStatus === "responding"
+        ? `${row.cells[0]}: responders marked as on the way`
+        : `${row.cells[0]} resolved`,
+    );
   };
 
   return (
@@ -57,11 +54,13 @@ export default function EmergenciesPage() {
       </div>
 
       <DataTable
-        columns={["ID", "Type", "Region", "Status", "Age", "Action"]}
+        columns={["ID", "Type", "Location", "Status", "Age", "Action"]}
         emptyMessage="No active emergency alerts"
+        isActionDisabled={() => isRunning}
         isLoading={emergencyAlertsResult === undefined}
         onAction={handleAction}
         rows={emergencyAlertRows(emergencyAlerts)}
+        statusColumns={[3]}
       />
     </div>
   );

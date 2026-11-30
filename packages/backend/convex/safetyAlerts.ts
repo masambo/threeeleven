@@ -1,7 +1,12 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { requireAdmin } from "./auth";
+import {
+  adminRegionScope,
+  assertAdminCanAccessRegion,
+  requireAdmin,
+} from "./auth";
+import { canonicalRegion } from "./regions";
 import { notifyActiveUsers } from "./notificationHelpers";
 
 const severity = v.union(
@@ -37,6 +42,9 @@ export const create = mutation({
   },
   handler: async (ctx, args) => {
     const admin = await requireAdmin(ctx);
+    // Regional admins always publish to their own region.
+    const region =
+      adminRegionScope(admin) ?? (await canonicalRegion(ctx, args.region));
     const now = Date.now();
     const imageIds = args.imageIds ?? [];
     const imageUrls =
@@ -52,7 +60,7 @@ export const create = mutation({
       title: args.title,
       message: args.message,
       regionId: args.regionId,
-      region: args.region,
+      region,
       city: args.city,
       latitude: args.latitude,
       longitude: args.longitude,
@@ -72,7 +80,7 @@ export const create = mutation({
       type: "alert_published",
       title: args.title,
       message: args.message,
-      region: args.region,
+      region,
       relatedEntityId: alertId,
       relatedEntityType: "safetyAlerts",
       actionUrl: "/alerts",
@@ -112,21 +120,27 @@ export const listForAdmin = query({
     severity: v.optional(severity),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
+    const admin = await requireAdmin(ctx);
+    const region = adminRegionScope(admin);
+    if (region !== undefined) {
+      return await ctx.db
+        .query("safetyAlerts")
+        .withIndex("by_region_and_isActive", (q) => q.eq("region", region))
+        .order("desc")
+        .paginate(args.paginationOpts);
+    }
+
     const alertSeverity = args.severity;
     if (alertSeverity !== undefined) {
       return await ctx.db
         .query("safetyAlerts")
-        .withIndex("by_severity", (q) =>
-          q.eq("severity", alertSeverity),
-        )
+        .withIndex("by_severity", (q) => q.eq("severity", alertSeverity))
         .order("desc")
         .paginate(args.paginationOpts);
     }
 
     return await ctx.db
       .query("safetyAlerts")
-      .withIndex("by_isActive")
       .order("desc")
       .paginate(args.paginationOpts);
   },
@@ -138,7 +152,12 @@ export const setActive = mutation({
     isActive: v.boolean(),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
+    const admin = await requireAdmin(ctx);
+    const alert = await ctx.db.get(args.alertId);
+    if (alert === null) {
+      throw new Error("Safety alert not found");
+    }
+    assertAdminCanAccessRegion(admin, alert.region, { allowUnassigned: false });
     await ctx.db.patch(args.alertId, {
       isActive: args.isActive,
       updatedAt: Date.now(),

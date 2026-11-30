@@ -12,38 +12,50 @@ import {
 } from "@/components/operations/action-modal";
 import { DataTable } from "@/components/operations/data-table";
 import { PageHeader } from "@/components/operations/page-header";
+import { useAction, useToast } from "@/components/operations/toast";
 import { regionRows } from "@/lib/live-operations-data";
 
 export default function RegionsPage() {
   const createRegion = useMutation(api.regions.create);
   const regions = useQuery(api.regions.list);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const { run, isRunning: isSubmitting } = useAction();
+  const { showToast } = useToast();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [latitude, setLatitude] = useState("-22.56");
   const [longitude, setLongitude] = useState("17.08");
   const regionItems = regions ?? [];
 
-  const handleCreate = async () => {
-    if (!name.trim() || isSubmitting) {
+  const handleCreate = () => {
+    const trimmed = name.trim();
+    const lat = Number(latitude);
+    const lng = Number(longitude);
+    const problem = !trimmed
+      ? "Give the region a name."
+      : regionItems.some((item) => item.name.toLowerCase() === trimmed.toLowerCase())
+        ? `A region called “${trimmed}” already exists.`
+        : latitude.trim() === "" || !Number.isFinite(lat) || lat < -90 || lat > 90
+          ? "Center latitude must be a number between -90 and 90."
+          : longitude.trim() === "" || !Number.isFinite(lng) || lng < -180 || lng > 180
+            ? "Center longitude must be a number between -180 and 180."
+            : null;
+    if (problem) {
+      showToast(problem, "error");
       return;
     }
 
-    setIsSubmitting(true);
-    try {
+    void run(async () => {
       await createRegion({
-        name: name.trim(),
+        name: trimmed,
         description: description.trim() || undefined,
-        centerLatitude: Number(latitude),
-        centerLongitude: Number(longitude),
+        centerLatitude: lat,
+        centerLongitude: lng,
       });
       setName("");
       setDescription("");
       setIsModalOpen(false);
-    } finally {
-      setIsSubmitting(false);
-    }
+    }, `Region “${trimmed}” created`);
   };
 
   return (
@@ -60,10 +72,11 @@ export default function RegionsPage() {
       </PageHeader>
 
       <DataTable
-        columns={["Region", "Center", "Signal", "Action"]}
+        columns={["Region", "Center", "Map status"]}
         emptyMessage="No regions configured yet"
         isLoading={regions === undefined}
         rows={regionRows(regionItems)}
+        statusColumns={[2]}
       />
 
       <ActionModal
@@ -104,7 +117,7 @@ export default function RegionsPage() {
         <ModalActions
           isSubmitting={isSubmitting}
           onCancel={() => setIsModalOpen(false)}
-          onSubmit={() => void handleCreate()}
+          onSubmit={handleCreate}
           submitLabel="Create region"
         />
       </ActionModal>

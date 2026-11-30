@@ -1,7 +1,10 @@
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
+import { paginationOptsValidator } from "convex/server";
+import { canonicalRegion } from "./regions";
 import {
+  adminRegionScope,
   clerkUserIdFromIdentity,
   getCurrentUser,
   requireAdmin,
@@ -77,7 +80,7 @@ export const syncProfile = mutation({
       // An admin's region defines what data they can see and act on, so only
       // a super admin may change it (via `updateRole`).
       if (args.region !== undefined && existing.role === "user") {
-        patch.region = args.region;
+        patch.region = await canonicalRegion(ctx, args.region);
       }
 
       await ctx.db.patch(existing._id, patch);
@@ -90,7 +93,7 @@ export const syncProfile = mutation({
       email,
       fullName,
       phoneNumber: args.phoneNumber,
-      region: args.region,
+      region: await canonicalRegion(ctx, args.region),
       idNumber: args.idNumber,
       idType: args.idType,
       isVerified: false,
@@ -228,11 +231,112 @@ export const updateRole = mutation({
       role: args.role,
       updatedAt: Date.now(),
     };
-    if (args.region !== undefined) patch.region = args.region;
+    if (args.region !== undefined) {
+      patch.region = await canonicalRegion(ctx, args.region);
+    }
     if (args.isActive !== undefined) patch.isActive = args.isActive;
+    // A regional admin with no region can't see or do anything.
+    if (args.role === "admin" && (patch.region ?? target.region) === undefined) {
+      throw new Error("Choose a region before promoting this user to admin");
+    }
     if (args.isVerified !== undefined) patch.isVerified = args.isVerified;
 
     await ctx.db.patch(args.userId, patch);
     return await ctx.db.get(args.userId);
+  },
+});
+
+/**
+ * Paginated user directory with optional name search. Regional admins only
+ * ever see users in their own region.
+ */
+export const list = query({
+  args: {
+    paginationOpts: paginationOptsValidator,
+    search: v.optional(v.string()),
+    role: v.optional(role),
+    includeInactive: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const admin = await requireAdmin(ctx);
+    const region = adminRegionScope(admin);
+    const userRole = args.role;
+    const search = args.search?.trim();
+
+    if (search) {
+      return await ctx.db
+        .query("users")
+        .withSearchIndex("search_fullName", (q) => {
+          let filtered = q.search("fullName", search);
+          if (region !== undefined) filtered = filtered.eq("region", region);
+          if (userRole !== undefined) filtered = filtered.eq("role", userRole);
+          if (args.includeInactive !== true) {
+            filtered = filtered.eq("isActive", true);
+          }
+          return filtered;
+        })
+        .paginate(args.paginationOpts);
+    }
+
+    if (region !== undefined) {
+      return await ctx.db
+        .query("users")
+        .withIndex("by_region_and_role", (q) =>
+          userRole !== undefined
+            ? q.eq("region", region).eq("role", userRole)
+            : q.eq("region", region),
+        )
+        .order("desc")
+        .paginate(args.paginationOpts);
+    }
+    if (userRole !== undefined) {
+      return await ctx.db
+        .query("users")
+        .withIndex("by_role", (q) => q.eq("role", userRole))
+        .order("desc")
+        .paginate(args.paginationOpts);
+    }
+    if (args.includeInactive === true) {
+      return await ctx.db
+        .query("users")
+        .order("desc")
+        .paginate(args.paginationOpts);
+    }
+    return await ctx.db
+      .query("users")
+      .withIndex("by_isActive", (q) => q.eq("isActive", true))
+      .order("desc")
+      .paginate(args.paginationOpts);
+  },
+});
+
+const COUNT_CAP = 1000;
+
+/** Headline user numbers for the admin's scope (capped at 1000 each). */
+export const counts = query({
+  args: {},
+  handler: async (ctx) => {
+    const admin = await requireAdmin(ctx);
+    const region = adminRegionScope(admin);
+    const users =
+      region !== undefined
+        ? await ctx.db
+            .query("users")
+            .withIndex("by_region_and_role", (q) => q.eq("region", region))
+            .take(COUNT_CAP)
+        : await ctx.db.query("users").take(COUNT_CAP);
+    return {
+      total: users.length,
+      admins: users.filter(
+        (user) => user.role === "admin" || user.role === "super_admin",
+      ).length,
+      unverified: users.filter((user) => user.isActive && !user.isVerified)
+        .length,
+      inactive: users.filter((user) => !user.isActive).length,
+      withoutRegion: users.filter(
+        (user) => user.role === "admin" && user.region === undefined,
+      ).length,
+      capped: users.length === COUNT_CAP,
+    };
   },
 });

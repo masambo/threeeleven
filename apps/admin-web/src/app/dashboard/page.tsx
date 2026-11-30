@@ -50,6 +50,7 @@ export default function DashboardPage() {
   );
   const dangerZonesResult = useQuery(api.dangerZones.active, LIST_PAGE_ARGS);
   const emergencyTrails = useQuery(api.emergencyAlerts.trailsForAdmin, {});
+  const reportCounts = useQuery(api.crimeReports.counts);
   const regions = useQuery(api.regions.list);
 
   const emergencyAlerts = pageItems(emergencyAlertsResult);
@@ -70,9 +71,9 @@ export default function DashboardPage() {
   const activeEmergencies = emergencyAlerts.filter(
     (alert) => alert.status === "active",
   ).length;
-  const pendingReports = crimeReports.filter(
-    (report) => report.status === "pending",
-  ).length;
+  // Totals come from the counts query, not the 25 rows loaded for the map.
+  const pendingReports = reportCounts?.pending ?? 0;
+  const criticalOpenReports = reportCounts?.criticalOpen ?? 0;
   const criticalZones = dangerZones.filter(
     (zone) => zone.riskLevel === "critical",
   ).length;
@@ -390,12 +391,8 @@ export default function DashboardPage() {
               />
               <StatusRow
                 accent={COLORS.warning}
-                label="High-severity reports"
-                value={
-                  crimeReports.filter(
-                    (r) => r.severity.toLowerCase() === "critical",
-                  ).length
-                }
+                label="Critical open reports"
+                value={criticalOpenReports}
               />
               <StatusRow
                 accent={COLORS.primary}

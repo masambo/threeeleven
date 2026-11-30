@@ -1,7 +1,13 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
+import type { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
-import { requireAdmin, requireUser } from "./auth";
+import {
+  adminRegionScope,
+  assertAdminCanAccessRegion,
+  requireAdmin,
+  requireUser,
+} from "./auth";
 import { notifyAdmins, notifyUser } from "./notificationHelpers";
 
 const reportType = v.union(
@@ -45,6 +51,7 @@ export const create = mutation({
       contactEmail: args.contactEmail,
       photoImageIds: args.photoImageIds ?? [],
       photoUrls: args.photoUrls ?? [],
+      region: user.region,
       status: "pending",
       updatedAt: Date.now(),
     });
@@ -56,6 +63,7 @@ export const create = mutation({
       relatedEntityId: reportId,
       relatedEntityType: "missingReports",
       actionUrl: "/dashboard/missing",
+      region: user.region,
     });
 
     return reportId;
@@ -95,23 +103,88 @@ export const listForAdmin = query({
     status: v.optional(status),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
+    const admin = await requireAdmin(ctx);
+    const region = adminRegionScope(admin);
     const reportStatus = args.status;
-    if (reportStatus !== undefined) {
+
+    if (region === undefined) {
+      if (reportStatus !== undefined) {
+        return await ctx.db
+          .query("missingReports")
+          .withIndex("by_status", (q) => q.eq("status", reportStatus))
+          .order("desc")
+          .paginate(args.paginationOpts);
+      }
       return await ctx.db
         .query("missingReports")
-        .withIndex("by_status", (q) =>
-          q.eq("status", reportStatus),
-        )
         .order("desc")
         .paginate(args.paginationOpts);
     }
 
-    return await ctx.db
-      .query("missingReports")
-      .withIndex("by_status")
-      .order("desc")
-      .paginate(args.paginationOpts);
+    // Regional admins: their region plus reports from users with no region
+    // set, so nothing goes unreviewed. Returned as one bounded page.
+    const limit = Math.min(Math.max(args.paginationOpts.numItems, 1), 200);
+    const fetchFor = async (
+      reportRegion: string | undefined,
+    ): Promise<Array<Doc<"missingReports">>> =>
+      await ctx.db
+        .query("missingReports")
+        .withIndex("by_region_and_status", (q) =>
+          reportStatus !== undefined
+            ? q.eq("region", reportRegion).eq("status", reportStatus)
+            : q.eq("region", reportRegion),
+        )
+        .order("desc")
+        .take(limit);
+    const [inRegion, unassigned] = await Promise.all([
+      fetchFor(region),
+      fetchFor(undefined),
+    ]);
+    const page = [...inRegion, ...unassigned]
+      .sort((a, b) => b._creationTime - a._creationTime)
+      .slice(0, limit);
+    return { page, isDone: true, continueCursor: "" };
+  },
+});
+
+const COUNT_CAP = 1000;
+
+/** Per-status totals in the admin's scope (each capped at 1000). */
+export const counts = query({
+  args: {},
+  handler: async (ctx) => {
+    const admin = await requireAdmin(ctx);
+    const region = adminRegionScope(admin);
+    const countStatus = async (
+      reportStatus: Doc<"missingReports">["status"],
+    ) => {
+      if (region === undefined) {
+        return (
+          await ctx.db
+            .query("missingReports")
+            .withIndex("by_status", (q) => q.eq("status", reportStatus))
+            .take(COUNT_CAP)
+        ).length;
+      }
+      const [inRegion, unassigned] = await Promise.all(
+        [region, undefined].map(
+          async (reportRegion) =>
+            await ctx.db
+              .query("missingReports")
+              .withIndex("by_region_and_status", (q) =>
+                q.eq("region", reportRegion).eq("status", reportStatus),
+              )
+              .take(COUNT_CAP),
+        ),
+      );
+      return Math.min(inRegion.length + unassigned.length, COUNT_CAP);
+    };
+    const [pending, approved, rejected] = await Promise.all([
+      countStatus("pending"),
+      countStatus("approved"),
+      countStatus("rejected"),
+    ]);
+    return { pending, approved, rejected };
   },
 });
 
@@ -123,6 +196,11 @@ export const review = mutation({
   },
   handler: async (ctx, args) => {
     const admin = await requireAdmin(ctx);
+    const existing = await ctx.db.get(args.reportId);
+    if (existing === null) {
+      throw new Error("Report not found");
+    }
+    assertAdminCanAccessRegion(admin, existing.region);
     await ctx.db.patch(args.reportId, {
       status: args.status,
       adminNotes: args.adminNotes,

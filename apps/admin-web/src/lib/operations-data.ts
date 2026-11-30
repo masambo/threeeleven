@@ -39,7 +39,7 @@ export type MapMarker = {
 
 export const adminNavItems = [
   { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
-  { label: "Community alerts", href: "/dashboard/emergency", icon: ShieldAlert },
+  { label: "SOS alerts", href: "/dashboard/emergency", icon: ShieldAlert },
   { label: "Crime reports", href: "/dashboard/reports", icon: ClipboardList },
   { label: "Missing reports", href: "/dashboard/missing", icon: FileSearch },
   { label: "Safety alerts", href: "/dashboard/alerts", icon: Megaphone },

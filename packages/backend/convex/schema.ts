@@ -76,7 +76,11 @@ export default defineSchema({
     .index("by_email", ["email"])
     .index("by_role", ["role"])
     .index("by_region_and_role", ["region", "role"])
-    .index("by_isActive", ["isActive"]),
+    .index("by_isActive", ["isActive"])
+    .searchIndex("search_fullName", {
+      searchField: "fullName",
+      filterFields: ["region", "role", "isActive"],
+    }),
 
   regions: defineTable({
     name: v.string(),
@@ -171,6 +175,8 @@ export default defineSchema({
     photoImageIds: v.array(v.id("_storage")),
     photoUrls: v.array(v.string()),
     adminNotes: v.optional(v.string()),
+    // Reporter's region at submission; scopes which admins review it.
+    region: v.optional(v.string()),
     status: missingReportStatus,
     approvedByUserId: v.optional(v.id("users")),
     publishedAt: v.optional(v.number()),
@@ -179,7 +185,8 @@ export default defineSchema({
   })
     .index("by_userId", ["userId"])
     .index("by_status", ["status"])
-    .index("by_reportType_and_status", ["reportType", "status"]),
+    .index("by_reportType_and_status", ["reportType", "status"])
+    .index("by_region_and_status", ["region", "status"]),
 
   safetyAlerts: defineTable({
     type: v.string(),

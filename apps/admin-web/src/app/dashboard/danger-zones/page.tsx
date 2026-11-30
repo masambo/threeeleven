@@ -2,8 +2,8 @@
 
 import { api } from "@311-security/backend/convex/_generated/api";
 import type { Id } from "@311-security/backend/convex/_generated/dataModel";
-import { useMutation, useQuery } from "convex/react";
-import { MapPinned, Plus } from "lucide-react";
+import { usePaginatedQuery, useMutation, useQuery } from "convex/react";
+import { Plus } from "lucide-react";
 import { useState } from "react";
 import {
   ActionModal,
@@ -11,10 +11,11 @@ import {
   ModalField,
   modalInputClassName,
 } from "@/components/operations/action-modal";
-import { DataTable } from "@/components/operations/data-table";
+import { DataTable, loadMoreFrom } from "@/components/operations/data-table";
 import { MapPanel } from "@/components/operations/map-panel";
 import { MetricCard } from "@/components/operations/metric-card";
 import { PageHeader } from "@/components/operations/page-header";
+import { useAction, useToast } from "@/components/operations/toast";
 import type { DataTableRow } from "@/lib/table-rows";
 import {
   LIST_PAGE_ARGS,
@@ -27,7 +28,11 @@ import {
 export default function DangerZonesPage() {
   const createZone = useMutation(api.dangerZones.create);
   const setActive = useMutation(api.dangerZones.setActive);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const { run, isRunning: isSubmitting } = useAction();
+  const { showToast } = useToast();
+  const profile = useQuery(api.users.current);
+  // Regional admins can only create zones in their own region.
+  const lockedRegion = profile?.role === "admin" ? profile.region : undefined;
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [name, setName] = useState("");
   const [region, setRegion] = useState("Khomas");
@@ -37,7 +42,14 @@ export default function DangerZonesPage() {
   const [radius, setRadius] = useState("500");
   const [riskLevel, setRiskLevel] = useState<"low" | "medium" | "high" | "critical">("high");
   const [warningMessage, setWarningMessage] = useState("Exercise caution in this area");
+  // Map shows live (active) zones; the table lists every zone so deactivated
+  // ones can be switched back on.
   const dangerZonesResult = useQuery(api.dangerZones.active, LIST_PAGE_ARGS);
+  const managedZones = usePaginatedQuery(
+    api.dangerZones.listForAdmin,
+    {},
+    { initialNumItems: 25 },
+  );
   const crimeReportsResult = useQuery(
     api.crimeReports.listForAdmin,
     LIST_PAGE_ARGS,
@@ -57,6 +69,7 @@ export default function DangerZonesPage() {
   const safetyAlerts = pageItems(safetyAlertsResult);
   const regionItems = regions ?? [];
   const signals = dangerZoneSignals(dangerZones);
+  const regionNames = regionItems.map((item) => item.name);
   const markers = mapMarkers({
     crimeReports,
     dangerZones,
@@ -65,59 +78,63 @@ export default function DangerZonesPage() {
     safetyAlerts,
   });
 
-  const handleAction = async (row: DataTableRow) => {
-    const zone = dangerZones.find((item) => item._id === row.id);
-    if (!zone || isSubmitting) {
+  const handleAction = (row: DataTableRow) => {
+    const zone = managedZones.results.find((item) => item._id === row.id);
+    if (!zone) {
       return;
     }
-
-    setIsSubmitting(true);
-    try {
-      await setActive({
-        dangerZoneId: row.id as Id<"dangerZones">,
-        isActive: !zone.isActive,
-      });
-    } finally {
-      setIsSubmitting(false);
-    }
+    void run(
+      () =>
+        setActive({
+          dangerZoneId: row.id as Id<"dangerZones">,
+          isActive: !zone.isActive,
+        }),
+      `${zone.name} ${zone.isActive ? "deactivated" : "reactivated"}`,
+    );
   };
 
-  const handleCreate = async () => {
-    if (!name.trim() || isSubmitting) {
+  const resetForm = () => {
+    setName("");
+    setLatitude("-22.5609");
+    setLongitude("17.0658");
+    setRadius("500");
+    setRiskLevel("high");
+    setWarningMessage("Exercise caution in this area");
+  };
+
+  const handleCreate = () => {
+    const lat = Number(latitude);
+    const lng = Number(longitude);
+    const rad = Number(radius);
+    const problem = !name.trim()
+      ? "Give the zone a name."
+      : latitude.trim() === "" || !Number.isFinite(lat) || lat < -90 || lat > 90
+        ? "Latitude must be a number between -90 and 90."
+        : longitude.trim() === "" || !Number.isFinite(lng) || lng < -180 || lng > 180
+          ? "Longitude must be a number between -180 and 180."
+          : !Number.isFinite(rad) || rad < 50 || rad > 20_000
+            ? "Radius must be between 50 and 20,000 metres."
+            : null;
+    if (problem) {
+      showToast(problem, "error");
       return;
     }
 
-    setIsSubmitting(true);
-    try {
-      const lat = parseFloat(latitude);
-      const lng = parseFloat(longitude);
-      const rad = parseInt(radius, 10);
-
-      if (isNaN(lat) || isNaN(lng) || isNaN(rad)) {
-        return;
-      }
-
+    void run(async () => {
       await createZone({
         name: name.trim(),
         geometryType: "circle",
         centerLatitude: lat,
         centerLongitude: lng,
-        radiusMeters: rad,
+        radiusMeters: Math.round(rad),
         riskLevel,
-        region,
+        region: lockedRegion ?? region,
         city,
         warningMessage: warningMessage.trim() || "Exercise caution in this area",
       });
-      setName("");
-      setLatitude("-22.5609");
-      setLongitude("17.0658");
-      setRadius("500");
-      setRiskLevel("high");
-      setWarningMessage("Exercise caution in this area");
+      resetForm();
       setIsModalOpen(false);
-    } finally {
-      setIsSubmitting(false);
-    }
+    }, `Danger zone "${name.trim()}" created`);
   };
 
   return (
@@ -145,36 +162,25 @@ export default function DangerZonesPage() {
         ))}
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[1fr_420px]">
-        <MapPanel
-          detailStats={[
-            { label: "Active zones", value: `${dangerZones.length} mapped` },
-            { label: "Regions", value: `${regionItems.length} configured` },
-          ]}
-          detailSubtitle="High-risk zone cluster"
-          detailTitle="Windhoek risk corridor"
-          markers={markers}
-        />
-        <div className="rounded-lg border border-[var(--color-operations-border)] bg-[var(--color-operations-panel)] p-4">
-          <div className="flex items-center gap-3">
-            <span className="grid h-10 w-10 place-items-center rounded-md bg-[var(--color-brand)]/10 text-[var(--color-brand)]">
-              <MapPinned aria-hidden size={20} />
-            </span>
-            <div>
-              <h3 className="font-semibold">Map Editor</h3>
-              <p className="text-sm text-slate-400">Circle and polygon zones</p>
-            </div>
-          </div>
-          <div className="mt-4 h-64 rounded-lg border border-dashed border-[var(--color-operations-border)] bg-[#061927]" />
-        </div>
-      </div>
+      <MapPanel
+        detailStats={[
+          { label: "Active zones", value: `${dangerZones.length} mapped` },
+          { label: "Regions", value: `${regionItems.length} configured` },
+        ]}
+        detailSubtitle="Active zones and recent activity"
+        detailTitle="Danger zone map"
+        markers={markers}
+      />
 
       <DataTable
         columns={["ID", "Name", "Region", "Risk", "Geometry", "Action"]}
-        emptyMessage="No active danger zones"
-        isLoading={dangerZonesResult === undefined}
+        emptyMessage="No danger zones yet. Use “Add zone” to create one."
+        isActionDisabled={() => isSubmitting}
+        isLoading={managedZones.status === "LoadingFirstPage"}
+        loadMore={loadMoreFrom(managedZones)}
         onAction={handleAction}
-        rows={dangerZoneRows(dangerZones)}
+        rows={dangerZoneRows(managedZones.results)}
+        statusColumns={[3]}
       />
 
       <ActionModal
@@ -246,11 +252,28 @@ export default function DangerZonesPage() {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <ModalField label="Region">
-              <input
-                className={modalInputClassName()}
-                onChange={(event) => setRegion(event.target.value)}
-                value={region}
-              />
+              {lockedRegion !== undefined ? (
+                <input
+                  className={`${modalInputClassName()} bg-slate-50 text-slate-600`}
+                  readOnly
+                  value={lockedRegion}
+                />
+              ) : (
+                <select
+                  className={modalInputClassName()}
+                  onChange={(event) => setRegion(event.target.value)}
+                  value={regionNames.includes(region) ? region : ""}
+                >
+                  <option disabled value="">
+                    Choose a region
+                  </option>
+                  {regionNames.map((regionName) => (
+                    <option key={regionName} value={regionName}>
+                      {regionName}
+                    </option>
+                  ))}
+                </select>
+              )}
             </ModalField>
             <ModalField label="City">
               <input
@@ -264,7 +287,7 @@ export default function DangerZonesPage() {
         <ModalActions
           isSubmitting={isSubmitting}
           onCancel={() => setIsModalOpen(false)}
-          onSubmit={() => void handleCreate()}
+          onSubmit={handleCreate}
           submitLabel="Create zone"
         />
       </ActionModal>

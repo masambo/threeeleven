@@ -22,7 +22,7 @@ export function AdminGate({
 
   if (!isLoaded || !isSignedIn) {
     return (
-      <div className="flex min-h-[40vh] items-center justify-center text-sm text-slate-400">
+      <div className="flex min-h-[40vh] items-center justify-center text-sm text-slate-500">
         Checking session...
       </div>
     );
@@ -30,24 +30,47 @@ export function AdminGate({
 
   if (profile === undefined) {
     return (
-      <div className="flex min-h-[40vh] items-center justify-center text-sm text-slate-400">
+      <div className="flex min-h-[40vh] items-center justify-center text-sm text-slate-500">
         Syncing profile...
       </div>
     );
   }
 
   const allowed = new Set<string>(allowedRoles);
-  if (profile === null || !allowed.has(profile.role)) {
+  if (profile === null || !allowed.has(profile.role) || !profile.isActive) {
     return (
-      <div className="flex min-h-[40vh] flex-col items-center justify-center gap-2 text-center">
-        <p className="text-lg font-semibold text-white">Unauthorized</p>
-        <p className="max-w-md text-sm text-slate-400">
-          This console requires an admin account. Contact a super admin to
-          assign the correct role and region.
-        </p>
-      </div>
+      <GateMessage title="Admin access required">
+        This console requires an active admin account. Contact a super admin to
+        assign the correct role and region.
+      </GateMessage>
+    );
+  }
+
+  // Regional admins work entirely within their region; without one every
+  // page would be empty or fail, so explain instead.
+  if (profile.role === "admin" && profile.region === undefined) {
+    return (
+      <GateMessage title="No region assigned yet">
+        Your admin account is set up, but a super admin still needs to assign
+        you a region. Once they do, this page will load automatically.
+      </GateMessage>
     );
   }
 
   return children;
+}
+
+function GateMessage({
+  children,
+  title,
+}: {
+  children: ReactNode;
+  title: string;
+}) {
+  return (
+    <div className="flex min-h-[40vh] flex-col items-center justify-center gap-2 text-center">
+      <p className="text-lg font-semibold text-slate-900">{title}</p>
+      <p className="max-w-md text-sm text-slate-600">{children}</p>
+    </div>
+  );
 }

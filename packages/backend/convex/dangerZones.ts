@@ -2,7 +2,14 @@ import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
-import { requireAdmin, requireSuperAdmin, requireUser } from "./auth";
+import {
+  adminRegionScope,
+  assertAdminCanAccessRegion,
+  requireAdmin,
+  requireSuperAdmin,
+  requireUser,
+} from "./auth";
+import { canonicalRegion } from "./regions";
 import {
   distanceMeters,
   isValidLatLng,
@@ -46,6 +53,31 @@ export const active = query({
   },
 });
 
+/**
+ * Every zone the admin manages, active or not (so deactivated zones can be
+ * switched back on). Regional admins see their own region only.
+ */
+export const listForAdmin = query({
+  args: {
+    paginationOpts: paginationOptsValidator,
+  },
+  handler: async (ctx, args) => {
+    const admin = await requireAdmin(ctx);
+    const region = adminRegionScope(admin);
+    if (region !== undefined) {
+      return await ctx.db
+        .query("dangerZones")
+        .withIndex("by_region_and_isActive", (q) => q.eq("region", region))
+        .order("desc")
+        .paginate(args.paginationOpts);
+    }
+    return await ctx.db
+      .query("dangerZones")
+      .order("desc")
+      .paginate(args.paginationOpts);
+  },
+});
+
 export const create = mutation({
   args: {
     name: v.string(),
@@ -77,6 +109,9 @@ export const create = mutation({
     if (args.geometryType === "polygon" && args.polygonPoints === undefined) {
       throw new Error("Polygon danger zones require polygon points");
     }
+    // Regional admins always create zones in their own region.
+    const region =
+      adminRegionScope(admin) ?? (await canonicalRegion(ctx, args.region));
 
     return await ctx.db.insert("dangerZones", {
       name: args.name,
@@ -93,7 +128,7 @@ export const create = mutation({
       activeHours: args.activeHours ?? [],
       isAlwaysActive: args.isAlwaysActive ?? true,
       incidentCount: 0,
-      region: args.region,
+      region,
       city: args.city,
       isActive: true,
       createdByUserId: admin._id,
@@ -108,7 +143,12 @@ export const setActive = mutation({
     isActive: v.boolean(),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
+    const admin = await requireAdmin(ctx);
+    const zone = await ctx.db.get(args.dangerZoneId);
+    if (zone === null) {
+      throw new Error("Danger zone not found");
+    }
+    assertAdminCanAccessRegion(admin, zone.region, { allowUnassigned: false });
     await ctx.db.patch(args.dangerZoneId, {
       isActive: args.isActive,
       updatedAt: Date.now(),

@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Doc } from "@311-security/backend/convex/_generated/dataModel";
+import type { AdminCrimeReport } from "@311-security/backend/convex/crimeReports";
 import type { MapMarker, Tone } from "@/lib/operations-data";
 import type { DataTableRow } from "@/lib/table-rows";
 
@@ -114,7 +115,7 @@ export function emergencyAlertRows(alerts: Array<Doc<"emergencyAlerts">>): DataT
   }));
 }
 
-export function crimeReportRows(reports: Array<Doc<"crimeReports">>): DataTableRow[] {
+export function crimeReportRows(reports: Array<AdminCrimeReport>): DataTableRow[] {
   return reports.map((report) => ({
     id: report._id,
     action: actionForStatus(report.status),
@@ -211,7 +212,7 @@ export function dashboardMetrics({
   regions,
   safetyAlerts,
 }: {
-  crimeReports: Array<Doc<"crimeReports">>;
+  crimeReports: Array<AdminCrimeReport>;
   emergencyAlerts: Array<Doc<"emergencyAlerts">>;
   regions: Array<Doc<"regions">>;
   safetyAlerts: Array<Doc<"safetyAlerts">>;
@@ -313,7 +314,7 @@ export function priorityQueueItems({
   dangerZones,
   emergencyAlerts,
 }: {
-  crimeReports: Array<Doc<"crimeReports">>;
+  crimeReports: Array<AdminCrimeReport>;
   dangerZones: Array<Doc<"dangerZones">>;
   emergencyAlerts: Array<Doc<"emergencyAlerts">>;
 }): QueueItem[] {
@@ -390,7 +391,7 @@ function riskTone(riskLevel: Doc<"dangerZones">["riskLevel"]): Tone {
   return "safety";
 }
 
-function reportTone(report: Doc<"crimeReports">): Tone {
+function reportTone(report: AdminCrimeReport): Tone {
   if (report.severity.toLowerCase() === "critical") {
     return "emergency";
   }
@@ -409,7 +410,7 @@ export function mapMarkers({
   regions,
   safetyAlerts = [],
 }: {
-  crimeReports: Array<Doc<"crimeReports">>;
+  crimeReports: Array<AdminCrimeReport>;
   dangerZones: Array<Doc<"dangerZones">>;
   emergencyAlerts: Array<Doc<"emergencyAlerts">>;
   regions: Array<Doc<"regions">>;
@@ -581,7 +582,7 @@ export function emergencyMetrics(alerts: Array<Doc<"emergencyAlerts">>) {
   };
 }
 
-export function crimeMetrics(reports: Array<Doc<"crimeReports">>) {
+export function crimeMetrics(reports: Array<AdminCrimeReport>) {
   return {
     critical: String(
       reports.filter((report) => report.severity.toLowerCase() === "critical")

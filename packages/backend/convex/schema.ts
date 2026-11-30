@@ -140,12 +140,19 @@ export default defineSchema({
     ),
     notifiedContacts: v.array(v.string()),
     notifiedServices: v.array(v.string()),
+    // Region of the user at trigger time; scopes which admins can see it.
+    region: v.optional(v.string()),
     legacySupabaseId: v.optional(v.string()),
     updatedAt: v.number(),
   })
     .index("by_userId", ["userId"])
     .index("by_status_and_triggeredAt", ["status", "triggeredAt"])
-    .index("by_isActive_and_triggeredAt", ["isActive", "triggeredAt"]),
+    .index("by_isActive_and_triggeredAt", ["isActive", "triggeredAt"])
+    .index("by_region_and_isActive_and_triggeredAt", [
+      "region",
+      "isActive",
+      "triggeredAt",
+    ]),
 
   missingReports: defineTable({
     userId: v.id("users"),

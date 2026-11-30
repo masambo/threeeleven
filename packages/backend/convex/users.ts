@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import type { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import {
   clerkUserIdFromIdentity,
@@ -54,19 +55,32 @@ export const syncProfile = mutation({
     const fullName = args.fullName ?? identity.name ?? email;
 
     if (existing !== null) {
-      await ctx.db.patch(existing._id, {
-        email,
-        fullName,
-        phoneNumber: args.phoneNumber,
-        region: args.region,
-        idNumber: args.idNumber,
-        idType: args.idType,
-        profileImageId: args.profileImageId,
-        profileImageUrl: args.profileImageUrl,
-        appType: args.appType,
+      // Only overwrite fields the caller actually sent: patching a field with
+      // `undefined` deletes it, and the apps call this with just `appType` on
+      // every sign-in.
+      const patch: Partial<Doc<"users">> = {
+        email: email || existing.email,
+        fullName: args.fullName ?? identity.name ?? existing.fullName,
         lastLoginAt: now,
         updatedAt: now,
-      });
+      };
+      if (args.phoneNumber !== undefined) patch.phoneNumber = args.phoneNumber;
+      if (args.idNumber !== undefined) patch.idNumber = args.idNumber;
+      if (args.idType !== undefined) patch.idType = args.idType;
+      if (args.profileImageId !== undefined) {
+        patch.profileImageId = args.profileImageId;
+      }
+      if (args.profileImageUrl !== undefined) {
+        patch.profileImageUrl = args.profileImageUrl;
+      }
+      if (args.appType !== undefined) patch.appType = args.appType;
+      // An admin's region defines what data they can see and act on, so only
+      // a super admin may change it (via `updateRole`).
+      if (args.region !== undefined && existing.role === "user") {
+        patch.region = args.region;
+      }
+
+      await ctx.db.patch(existing._id, patch);
       return await ctx.db.get(existing._id);
     }
 
@@ -191,17 +205,34 @@ export const updateRole = mutation({
   args: {
     userId: v.id("users"),
     role,
+    region: v.optional(v.string()),
     isActive: v.optional(v.boolean()),
     isVerified: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    await requireSuperAdmin(ctx);
-    await ctx.db.patch(args.userId, {
+    const superAdmin = await requireSuperAdmin(ctx);
+    const target = await ctx.db.get(args.userId);
+    if (target === null) {
+      throw new Error("User not found");
+    }
+    if (
+      target._id === superAdmin._id &&
+      (args.role !== "super_admin" || args.isActive === false)
+    ) {
+      throw new Error("You cannot demote or deactivate your own account");
+    }
+
+    // Only patch fields that were provided: `isActive` is required by the
+    // schema, so patching it with `undefined` would fail validation.
+    const patch: Partial<Doc<"users">> = {
       role: args.role,
-      isActive: args.isActive,
-      isVerified: args.isVerified,
       updatedAt: Date.now(),
-    });
+    };
+    if (args.region !== undefined) patch.region = args.region;
+    if (args.isActive !== undefined) patch.isActive = args.isActive;
+    if (args.isVerified !== undefined) patch.isVerified = args.isVerified;
+
+    await ctx.db.patch(args.userId, patch);
     return await ctx.db.get(args.userId);
   },
 });

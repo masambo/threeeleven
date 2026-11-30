@@ -1,7 +1,14 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
-import { assertOwns, requireAdmin, requireUser } from "./auth";
+import {
+  adminRegionScope,
+  assertAdminCanAccessRegion,
+  assertOwns,
+  requireAdmin,
+  requireUser,
+} from "./auth";
 import { notifyAdmins, notifyUser } from "./notificationHelpers";
 
 const status = v.union(
@@ -93,6 +100,22 @@ export const getMine = query({
   },
 });
 
+/**
+ * Admin-facing view of a report. For anonymous reports the reporter's id is
+ * removed so the console never learns who filed it.
+ */
+export type AdminCrimeReport = Omit<Doc<"crimeReports">, "userId"> & {
+  userId?: Id<"users">;
+};
+
+function redactForAdmin(report: Doc<"crimeReports">): AdminCrimeReport {
+  if (!report.isAnonymous) {
+    return report;
+  }
+  const { userId: _userId, ...rest } = report;
+  return rest;
+}
+
 export const listForAdmin = query({
   args: {
     paginationOpts: paginationOptsValidator,
@@ -100,35 +123,41 @@ export const listForAdmin = query({
     region: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-    const region = args.region;
+    const admin = await requireAdmin(ctx);
+    // Regional admins only ever see their own region, whatever they ask for.
+    const region = adminRegionScope(admin) ?? args.region;
     const reportStatus = args.status;
 
+    let result;
     if (region !== undefined && reportStatus !== undefined) {
-      return await ctx.db
+      result = await ctx.db
         .query("crimeReports")
         .withIndex("by_region_and_status", (q) =>
           q.eq("region", region).eq("status", reportStatus),
         )
         .order("desc")
         .paginate(args.paginationOpts);
-    }
-
-    if (reportStatus !== undefined) {
-      return await ctx.db
+    } else if (region !== undefined) {
+      result = await ctx.db
         .query("crimeReports")
-        .withIndex("by_status", (q) =>
-          q.eq("status", reportStatus),
-        )
+        .withIndex("by_region_and_status", (q) => q.eq("region", region))
+        .order("desc")
+        .paginate(args.paginationOpts);
+    } else if (reportStatus !== undefined) {
+      result = await ctx.db
+        .query("crimeReports")
+        .withIndex("by_status", (q) => q.eq("status", reportStatus))
+        .order("desc")
+        .paginate(args.paginationOpts);
+    } else {
+      result = await ctx.db
+        .query("crimeReports")
+        .withIndex("by_status")
         .order("desc")
         .paginate(args.paginationOpts);
     }
 
-    return await ctx.db
-      .query("crimeReports")
-      .withIndex("by_status")
-      .order("desc")
-      .paginate(args.paginationOpts);
+    return { ...result, page: result.page.map(redactForAdmin) };
   },
 });
 
@@ -140,24 +169,36 @@ export const updateStatus = mutation({
     resolutionNotes: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-    await ctx.db.patch(args.reportId, {
-      status: args.status,
-      assignedOfficerId: args.assignedOfficerId,
-      resolutionNotes: args.resolutionNotes,
-      updatedAt: Date.now(),
-    });
+    const admin = await requireAdmin(ctx);
     const report = await ctx.db.get(args.reportId);
-    if (report !== null) {
-      await notifyUser(ctx, report.userId, {
-        type: "report_status_change",
-        title: "Crime report updated",
-        message: `Your report "${report.title}" is now ${args.status}.`,
-        relatedEntityId: args.reportId,
-        relatedEntityType: "crimeReports",
-        actionUrl: "/reports",
-      });
+    if (report === null) {
+      throw new Error("Report not found");
     }
-    return await ctx.db.get(args.reportId);
+    assertAdminCanAccessRegion(admin, report.region);
+
+    // Leave the officer and notes alone unless new values were sent.
+    const patch: Partial<Doc<"crimeReports">> = {
+      status: args.status,
+      updatedAt: Date.now(),
+    };
+    if (args.assignedOfficerId !== undefined) {
+      patch.assignedOfficerId = args.assignedOfficerId;
+    }
+    if (args.resolutionNotes !== undefined) {
+      patch.resolutionNotes = args.resolutionNotes;
+    }
+    await ctx.db.patch(args.reportId, patch);
+
+    await notifyUser(ctx, report.userId, {
+      type: "report_status_change",
+      title: "Crime report updated",
+      message: `Your report "${report.title}" is now ${args.status}.`,
+      relatedEntityId: args.reportId,
+      relatedEntityType: "crimeReports",
+      actionUrl: "/reports",
+    });
+
+    const updated = await ctx.db.get(args.reportId);
+    return updated === null ? null : redactForAdmin(updated);
   },
 });

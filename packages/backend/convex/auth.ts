@@ -63,3 +63,32 @@ export function assertOwns(user: Doc<"users">, ownerId: Id<"users">) {
 export function clerkUserIdFromIdentity(identity: UserIdentity) {
   return identity.subject.split("|").pop() ?? identity.subject;
 }
+
+/**
+ * The region an admin is restricted to. Super admins are unrestricted and get
+ * `undefined`; a regional admin without an assigned region is rejected.
+ */
+export function adminRegionScope(admin: Doc<"users">): string | undefined {
+  if (admin.role === "super_admin") {
+    return undefined;
+  }
+  if (admin.region === undefined) {
+    throw new Error("Admin account has no assigned region");
+  }
+  return admin.region;
+}
+
+/**
+ * Throws unless `admin` may act on a record in `recordRegion`. Records with no
+ * region are open to every admin so that nothing (e.g. an SOS from a user who
+ * never set a region) goes unseen.
+ */
+export function assertAdminCanAccessRegion(
+  admin: Doc<"users">,
+  recordRegion: string | undefined,
+) {
+  const scope = adminRegionScope(admin);
+  if (scope !== undefined && recordRegion !== undefined && recordRegion !== scope) {
+    throw new Error("Unauthorized");
+  }
+}

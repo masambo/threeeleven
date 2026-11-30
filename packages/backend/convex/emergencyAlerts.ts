@@ -1,7 +1,12 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { requireAdmin, requireUser } from "./auth";
+import {
+  adminRegionScope,
+  assertAdminCanAccessRegion,
+  requireAdmin,
+  requireUser,
+} from "./auth";
 import { notifyAdmins, notifyUser } from "./notificationHelpers";
 
 const alertType = v.union(
@@ -44,6 +49,7 @@ export const trigger = mutation({
       status: "active",
       notifiedContacts: args.notifiedContacts ?? [],
       notifiedServices: args.notifiedServices ?? [],
+      region: user.region,
       updatedAt: now,
     });
 
@@ -54,6 +60,8 @@ export const trigger = mutation({
       relatedEntityId: alertId,
       relatedEntityType: "emergencyAlerts",
       actionUrl: "/dashboard/emergency",
+      // Undefined region notifies every admin, so an SOS is never dropped.
+      region: user.region,
     });
 
     return alertId;
@@ -79,14 +87,44 @@ export const activeForAdmin = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-    return await ctx.db
-      .query("emergencyAlerts")
-      .withIndex("by_isActive_and_triggeredAt", (q) =>
-        q.eq("isActive", true),
-      )
-      .order("desc")
-      .paginate(args.paginationOpts);
+    const admin = await requireAdmin(ctx);
+    const region = adminRegionScope(admin);
+
+    if (region === undefined) {
+      return await ctx.db
+        .query("emergencyAlerts")
+        .withIndex("by_isActive_and_triggeredAt", (q) =>
+          q.eq("isActive", true),
+        )
+        .order("desc")
+        .paginate(args.paginationOpts);
+    }
+
+    // Regional admins see active alerts in their region plus alerts from users
+    // with no region set (so those are never missed). Active alerts are a
+    // small set, so this returns a single bounded page.
+    const limit = Math.min(Math.max(args.paginationOpts.numItems, 1), 200);
+    const [inRegion, unassigned] = await Promise.all([
+      ctx.db
+        .query("emergencyAlerts")
+        .withIndex("by_region_and_isActive_and_triggeredAt", (q) =>
+          q.eq("region", region).eq("isActive", true),
+        )
+        .order("desc")
+        .take(limit),
+      ctx.db
+        .query("emergencyAlerts")
+        .withIndex("by_region_and_isActive_and_triggeredAt", (q) =>
+          q.eq("region", undefined).eq("isActive", true),
+        )
+        .order("desc")
+        .take(limit),
+    ]);
+    const page = [...inRegion, ...unassigned]
+      .sort((a, b) => b.triggeredAt - a.triggeredAt)
+      .slice(0, limit);
+
+    return { page, isDone: true, continueCursor: "" };
   },
 });
 
@@ -96,7 +134,13 @@ export const updateStatus = mutation({
     status,
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
+    const admin = await requireAdmin(ctx);
+    const existing = await ctx.db.get(args.alertId);
+    if (existing === null) {
+      throw new Error("Emergency alert not found");
+    }
+    assertAdminCanAccessRegion(admin, existing.region);
+
     const isResolved =
       args.status === "resolved" || args.status === "false_alarm";
     await ctx.db.patch(args.alertId, {
@@ -105,17 +149,14 @@ export const updateStatus = mutation({
       resolvedAt: isResolved ? Date.now() : undefined,
       updatedAt: Date.now(),
     });
-    const alert = await ctx.db.get(args.alertId);
-    if (alert !== null) {
-      await notifyUser(ctx, alert.userId, {
-        type: "emergency_acknowledged",
-        title: "Emergency alert updated",
-        message: `Your emergency alert is now ${args.status.replace(/_/g, " ")}.`,
-        relatedEntityId: args.alertId,
-        relatedEntityType: "emergencyAlerts",
-        actionUrl: "/emergency",
-      });
-    }
-    return alert;
+    await notifyUser(ctx, existing.userId, {
+      type: "emergency_acknowledged",
+      title: "Emergency alert updated",
+      message: `Your emergency alert is now ${args.status.replace(/_/g, " ")}.`,
+      relatedEntityId: args.alertId,
+      relatedEntityType: "emergencyAlerts",
+      actionUrl: "/emergency",
+    });
+    return await ctx.db.get(args.alertId);
   },
 });

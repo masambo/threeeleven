@@ -46,6 +46,21 @@ cd apps/user-mobile && npm start
 
 Copy `.env.example` to `.env.local` in each app and `packages/backend`, then fill in your Clerk and Convex values.
 
+## Location features (mobile)
+
+| Level | What it does | Needs |
+| --- | --- | --- |
+| Live SOS tracking | Streams GPS every ~5 s while an emergency alert is active; drawn as a trail on the admin map. Stops when the alert is resolved or the user taps "I'm safe". | "Always" location for screen-locked tracking; otherwise only while the app is open |
+| Danger-zone alerts | OS geofences on the nearest 20 zones warn on entry, even with the app closed; an in-app check runs while open. | "Always" location for background warnings |
+| Location while open | Shares position at most every 100 m / 2 min for "incident near you" alerts and auto-filled report locations. Users can turn it off under Profile → Location Settings. | Foreground location |
+
+Background location and geofencing **do not run in Expo Go**. Use a development build:
+
+```bash
+cd apps/user-mobile
+npx eas build --profile development --platform android
+```
+
 ## Environment variables
 
 See `.env.example` at the repo root. Required variables per app:

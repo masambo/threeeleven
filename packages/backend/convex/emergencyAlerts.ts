@@ -1,12 +1,15 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
+import { mutation, query, type QueryCtx } from "./_generated/server";
 import {
   adminRegionScope,
+  assertOwns,
   assertAdminCanAccessRegion,
   requireAdmin,
   requireUser,
 } from "./auth";
+import { isValidLatLng } from "./geo";
 import { notifyAdmins, notifyUser } from "./notificationHelpers";
 
 const alertType = v.union(
@@ -29,6 +32,7 @@ export const trigger = mutation({
     description: v.optional(v.string()),
     latitude: v.optional(v.number()),
     longitude: v.optional(v.number()),
+    accuracy: v.optional(v.number()),
     locationDescription: v.optional(v.string()),
     notifiedContacts: v.optional(v.array(v.string())),
     notifiedServices: v.optional(v.array(v.string())),
@@ -50,6 +54,8 @@ export const trigger = mutation({
       notifiedContacts: args.notifiedContacts ?? [],
       notifiedServices: args.notifiedServices ?? [],
       region: user.region,
+      locationAccuracy: args.accuracy,
+      lastLocationAt: args.latitude !== undefined ? now : undefined,
       updatedAt: now,
     });
 
@@ -82,15 +88,52 @@ export const mine = query({
   },
 });
 
+/**
+ * Active alerts visible to `admin`, newest first. Regional admins see their
+ * region plus alerts from users with no region set (so those are never missed).
+ */
+async function activeAlertsForAdmin(
+  ctx: QueryCtx,
+  admin: Doc<"users">,
+  limit: number,
+): Promise<Array<Doc<"emergencyAlerts">>> {
+  const region = adminRegionScope(admin);
+  if (region === undefined) {
+    return await ctx.db
+      .query("emergencyAlerts")
+      .withIndex("by_isActive_and_triggeredAt", (q) => q.eq("isActive", true))
+      .order("desc")
+      .take(limit);
+  }
+  const [inRegion, unassigned] = await Promise.all([
+    ctx.db
+      .query("emergencyAlerts")
+      .withIndex("by_region_and_isActive_and_triggeredAt", (q) =>
+        q.eq("region", region).eq("isActive", true),
+      )
+      .order("desc")
+      .take(limit),
+    ctx.db
+      .query("emergencyAlerts")
+      .withIndex("by_region_and_isActive_and_triggeredAt", (q) =>
+        q.eq("region", undefined).eq("isActive", true),
+      )
+      .order("desc")
+      .take(limit),
+  ]);
+  return [...inRegion, ...unassigned]
+    .sort((a, b) => b.triggeredAt - a.triggeredAt)
+    .slice(0, limit);
+}
+
 export const activeForAdmin = query({
   args: {
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
     const admin = await requireAdmin(ctx);
-    const region = adminRegionScope(admin);
 
-    if (region === undefined) {
+    if (adminRegionScope(admin) === undefined) {
       return await ctx.db
         .query("emergencyAlerts")
         .withIndex("by_isActive_and_triggeredAt", (q) =>
@@ -100,31 +143,161 @@ export const activeForAdmin = query({
         .paginate(args.paginationOpts);
     }
 
-    // Regional admins see active alerts in their region plus alerts from users
-    // with no region set (so those are never missed). Active alerts are a
-    // small set, so this returns a single bounded page.
+    // Active alerts are a small set, so regional admins get one bounded page.
     const limit = Math.min(Math.max(args.paginationOpts.numItems, 1), 200);
-    const [inRegion, unassigned] = await Promise.all([
-      ctx.db
-        .query("emergencyAlerts")
-        .withIndex("by_region_and_isActive_and_triggeredAt", (q) =>
-          q.eq("region", region).eq("isActive", true),
-        )
-        .order("desc")
-        .take(limit),
-      ctx.db
-        .query("emergencyAlerts")
-        .withIndex("by_region_and_isActive_and_triggeredAt", (q) =>
-          q.eq("region", undefined).eq("isActive", true),
-        )
-        .order("desc")
-        .take(limit),
-    ]);
-    const page = [...inRegion, ...unassigned]
-      .sort((a, b) => b.triggeredAt - a.triggeredAt)
-      .slice(0, limit);
-
+    const page = await activeAlertsForAdmin(ctx, admin, limit);
     return { page, isDone: true, continueCursor: "" };
+  },
+});
+
+/** The signed-in user's most recent still-active alert, if any. */
+export const myActive = query({
+  args: {},
+  handler: async (ctx) => {
+    const user = await requireUser(ctx);
+    const latest = await ctx.db
+      .query("emergencyAlerts")
+      .withIndex("by_userId", (q) => q.eq("userId", user._id))
+      .order("desc")
+      .take(5);
+    return latest.find((alert) => alert.isActive) ?? null;
+  },
+});
+
+const locationPoint = v.object({
+  latitude: v.number(),
+  longitude: v.number(),
+  accuracy: v.optional(v.number()),
+  speed: v.optional(v.number()),
+  heading: v.optional(v.number()),
+  recordedAt: v.number(),
+});
+
+const MAX_POINTS_PER_CALL = 50;
+// Fixes worse than this are kept in the trail but don't move the live pin.
+const MAX_PIN_ACCURACY_METERS = 200;
+
+/**
+ * Live-tracking upload from the phone that raised the alert. Accepts a batch
+ * because background location delivers several fixes at once. Returns
+ * `{ tracking: false }` once the alert is closed so the phone stops sending.
+ */
+export const appendLocations = mutation({
+  args: {
+    alertId: v.id("emergencyAlerts"),
+    points: v.array(locationPoint),
+  },
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx);
+    const alert = await ctx.db.get(args.alertId);
+    if (alert === null) {
+      return { tracking: false };
+    }
+    assertOwns(user, alert.userId);
+    if (!alert.isActive) {
+      return { tracking: false };
+    }
+
+    const now = Date.now();
+    const points = args.points
+      .filter(isValidLatLng)
+      .map((point) => ({
+        ...point,
+        // Never trust a phone clock that is ahead of the server.
+        recordedAt: Math.min(point.recordedAt, now),
+      }))
+      .sort((a, b) => a.recordedAt - b.recordedAt)
+      .slice(-MAX_POINTS_PER_CALL);
+
+    for (const point of points) {
+      await ctx.db.insert("emergencyLocationPoints", {
+        alertId: alert._id,
+        userId: user._id,
+        ...point,
+      });
+    }
+
+    const latest = [...points]
+      .reverse()
+      .find(
+        (point) =>
+          point.accuracy === undefined ||
+          point.accuracy <= MAX_PIN_ACCURACY_METERS,
+      );
+    if (
+      latest !== undefined &&
+      latest.recordedAt > (alert.lastLocationAt ?? 0)
+    ) {
+      await ctx.db.patch(alert._id, {
+        latitude: latest.latitude,
+        longitude: latest.longitude,
+        locationAccuracy: latest.accuracy,
+        lastLocationAt: latest.recordedAt,
+        updatedAt: now,
+      });
+    }
+
+    return { tracking: true };
+  },
+});
+
+/** Most recent trail points for one alert, oldest first. */
+export const trail = query({
+  args: {
+    alertId: v.id("emergencyAlerts"),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx);
+    const alert = await ctx.db.get(args.alertId);
+    if (alert === null) {
+      return [];
+    }
+    if (user.role === "user") {
+      assertOwns(user, alert.userId);
+    } else {
+      assertAdminCanAccessRegion(user, alert.region);
+    }
+    const limit = Math.min(Math.max(args.limit ?? 200, 1), 1000);
+    const points = await ctx.db
+      .query("emergencyLocationPoints")
+      .withIndex("by_alertId_and_recordedAt", (q) =>
+        q.eq("alertId", args.alertId),
+      )
+      .order("desc")
+      .take(limit);
+    return points.reverse();
+  },
+});
+
+/** Recent trails for every active alert the admin can see (for the live map). */
+export const trailsForAdmin = query({
+  args: {
+    pointsPerAlert: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const admin = await requireAdmin(ctx);
+    const alerts = await activeAlertsForAdmin(ctx, admin, 24);
+    const perAlert = Math.min(Math.max(args.pointsPerAlert ?? 120, 1), 500);
+    return await Promise.all(
+      alerts.map(async (alert) => {
+        const points = await ctx.db
+          .query("emergencyLocationPoints")
+          .withIndex("by_alertId_and_recordedAt", (q) =>
+            q.eq("alertId", alert._id),
+          )
+          .order("desc")
+          .take(perAlert);
+        return {
+          alertId: alert._id,
+          points: points.reverse().map((point) => ({
+            latitude: point.latitude,
+            longitude: point.longitude,
+            recordedAt: point.recordedAt,
+          })),
+        };
+      }),
+    );
   },
 });
 
@@ -158,5 +331,43 @@ export const updateStatus = mutation({
       actionUrl: "/emergency",
     });
     return await ctx.db.get(args.alertId);
+  },
+});
+
+/**
+ * The person who raised the alert marks themselves safe. This closes the
+ * alert, which also stops live location sharing on their phone.
+ */
+export const markSafe = mutation({
+  args: {
+    alertId: v.id("emergencyAlerts"),
+  },
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx);
+    const alert = await ctx.db.get(args.alertId);
+    if (alert === null) {
+      throw new Error("Emergency alert not found");
+    }
+    assertOwns(user, alert.userId);
+    if (!alert.isActive) {
+      return alert;
+    }
+    const now = Date.now();
+    await ctx.db.patch(alert._id, {
+      status: "resolved",
+      isActive: false,
+      resolvedAt: now,
+      updatedAt: now,
+    });
+    await notifyAdmins(ctx, {
+      type: "emergency_marked_safe",
+      title: "User marked themselves safe",
+      message: `${user.fullName} marked their ${alert.type.replace(/_/g, " ")} alert as safe.`,
+      relatedEntityId: alert._id,
+      relatedEntityType: "emergencyAlerts",
+      actionUrl: "/dashboard/emergency",
+      region: alert.region,
+    });
+    return await ctx.db.get(alert._id);
   },
 });

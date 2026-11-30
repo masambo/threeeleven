@@ -1,5 +1,6 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import {
@@ -66,6 +67,12 @@ export const create = mutation({
       relatedEntityType: "crimeReports",
       actionUrl: "/dashboard/reports",
     });
+
+    if (args.latitude !== undefined && args.longitude !== undefined) {
+      await ctx.scheduler.runAfter(0, internal.proximityAlerts.notifyNearbyUsers, {
+        crimeReportId: reportId,
+      });
+    }
 
     return reportId;
   },

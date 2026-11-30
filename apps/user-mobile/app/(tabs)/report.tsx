@@ -1,11 +1,12 @@
 import { colors, fontSizes, radii, shadows, spacing } from '@/lib/theme';
+import { useLocationContext } from '@/components/LocationProvider';
 import { getCurrentLocation } from '@/lib/location';
 import { api } from '@311-security/backend/convex/_generated/api';
 import type { Id } from '@311-security/backend/convex/_generated/dataModel';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useMutation } from 'convex/react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Image,
@@ -144,6 +145,15 @@ export default function ReportScreen() {
   const [description, setDescription] = useState('');
   const [region, setRegion] = useState('Khomas');
   const [city, setCity] = useState('Windhoek');
+  const { place } = useLocationContext();
+  const placeEditedByUser = useRef(false);
+
+  // Fill town/region from the phone's location unless the user typed their own.
+  useEffect(() => {
+    if (!place || placeEditedByUser.current) return;
+    if (place.region) setRegion(place.region);
+    if (place.city) setCity(place.city);
+  }, [place]);
   const [severity, setSeverity] = useState<Severity>('medium');
   const [evidenceImage, setEvidenceImage] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -156,7 +166,7 @@ export default function ReportScreen() {
 
     setIsSubmitting(true);
     try {
-      const currentLocation = await getCurrentLocation();
+      const currentLocation = await getCurrentLocation({ precise: true });
       const evidenceImageIds: Id<'_storage'>[] = [];
 
       if (evidenceImage !== null) {
@@ -357,7 +367,10 @@ export default function ReportScreen() {
               <View style={[formStyles.fieldGroup, { flex: 1 }]}>
                 <Text style={formStyles.fieldLabel}>Region</Text>
                 <TextInput
-                  onChangeText={setRegion}
+                  onChangeText={(value) => {
+                    placeEditedByUser.current = true;
+                    setRegion(value);
+                  }}
                   placeholder="e.g. Khomas"
                   placeholderTextColor={colors.textTertiary}
                   style={formStyles.input}
@@ -367,7 +380,10 @@ export default function ReportScreen() {
               <View style={[formStyles.fieldGroup, { flex: 1 }]}>
                 <Text style={formStyles.fieldLabel}>City / Town</Text>
                 <TextInput
-                  onChangeText={setCity}
+                  onChangeText={(value) => {
+                    placeEditedByUser.current = true;
+                    setCity(value);
+                  }}
                   placeholder="e.g. Windhoek"
                   placeholderTextColor={colors.textTertiary}
                   style={formStyles.input}

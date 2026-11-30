@@ -1,4 +1,5 @@
 import { type MapAlert, type MapZone, CrimeMap } from '@/components/CrimeMap';
+import { useLocationContext } from '@/components/LocationProvider';
 import { colors, fontSizes, radii, shadows, spacing } from '@/lib/theme';
 import { api } from '@311-security/backend/convex/_generated/api';
 import { useUser } from '@clerk/expo';
@@ -28,7 +29,8 @@ export default function HomeScreen() {
   const emergencies = useQuery(api.emergencyAlerts.mine, PAGINATION);
 
   const firstName = profile?.fullName?.split(' ')[0] ?? user?.firstName ?? 'User';
-  const locationDisplay = profile?.region ?? 'Namibia';
+  const { location, place } = useLocationContext();
+  const locationDisplay = place?.label ?? profile?.region ?? 'Namibia';
 
   // Build map data from live Convex results
   const mapZones: MapZone[] = (dangerZones?.page ?? [])
@@ -143,8 +145,10 @@ export default function HomeScreen() {
           </View>
           <CrimeMap
             alerts={mapAlerts}
+            centerLat={location?.latitude}
+            centerLng={location?.longitude}
             style={styles.map}
-            zoom={11}
+            zoom={location ? 13 : 11}
             zones={mapZones}
           />
           <View style={styles.mapLegend}>

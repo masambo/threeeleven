@@ -2,7 +2,14 @@
 
 import L from "leaflet";
 import { Fragment } from "react";
-import { Circle, MapContainer, Marker, Polygon, TileLayer } from "react-leaflet";
+import {
+  Circle,
+  MapContainer,
+  Marker,
+  Polygon,
+  Polyline,
+  TileLayer,
+} from "react-leaflet";
 import type { MapMarker } from "@/lib/operations-data";
 
 const NAMIBIA_CENTER: [number, number] = [-22.56, 17.08];
@@ -98,6 +105,21 @@ export function MapLeafletView({
                   weight: isSelected ? 3 : 2,
                 }}
                 positions={polygonPoints}
+              />
+            ) : null}
+
+            {marker.trail !== undefined && marker.trail.length > 1 ? (
+              <Polyline
+                eventHandlers={{ click: () => onSelect(marker) }}
+                pathOptions={{
+                  color,
+                  dashArray: "6 6",
+                  opacity: isSelected ? 0.95 : 0.7,
+                  weight: isSelected ? 4 : 3,
+                }}
+                positions={marker.trail.map(
+                  (point) => [point.latitude, point.longitude] as [number, number],
+                )}
               />
             ) : null}
 

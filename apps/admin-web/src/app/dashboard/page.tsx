@@ -49,6 +49,7 @@ export default function DashboardPage() {
     LIST_PAGE_ARGS,
   );
   const dangerZonesResult = useQuery(api.dangerZones.active, LIST_PAGE_ARGS);
+  const emergencyTrails = useQuery(api.emergencyAlerts.trailsForAdmin, {});
   const regions = useQuery(api.regions.list);
 
   const emergencyAlerts = pageItems(emergencyAlertsResult);
@@ -61,6 +62,7 @@ export default function DashboardPage() {
     crimeReports,
     dangerZones,
     emergencyAlerts,
+    emergencyTrails: emergencyTrails ?? [],
     regions: regionItems,
     safetyAlerts,
   });

@@ -403,19 +403,29 @@ function reportTone(report: AdminCrimeReport): Tone {
   return "brand";
 }
 
+export type EmergencyTrail = {
+  alertId: string;
+  points: Array<{ latitude: number; longitude: number; recordedAt: number }>;
+};
+
 export function mapMarkers({
   crimeReports,
   dangerZones,
   emergencyAlerts,
+  emergencyTrails = [],
   regions,
   safetyAlerts = [],
 }: {
   crimeReports: Array<AdminCrimeReport>;
   dangerZones: Array<Doc<"dangerZones">>;
   emergencyAlerts: Array<Doc<"emergencyAlerts">>;
+  emergencyTrails?: EmergencyTrail[];
   regions: Array<Doc<"regions">>;
   safetyAlerts?: Array<Doc<"safetyAlerts">>;
 }): MapMarker[] {
+  const trailsByAlert = new Map(
+    emergencyTrails.map((trail) => [trail.alertId, trail.points]),
+  );
   const counts = new Map<string, number>();
   const add = (label?: string) => {
     if (label !== undefined && label.length > 0) {
@@ -462,6 +472,17 @@ export function mapMarkers({
       details: [
         { label: "Type", value: formatLabel(alert.type) },
         { label: "Triggered", value: timeAgo(alert.triggeredAt) },
+        {
+          label: "Last GPS fix",
+          value:
+            alert.lastLocationAt !== undefined
+              ? `${timeAgo(alert.lastLocationAt)}${
+                  alert.locationAccuracy !== undefined
+                    ? ` (±${Math.round(alert.locationAccuracy)} m)`
+                    : ""
+                }`
+              : "None yet",
+        },
         { label: "Contacts", value: String(alert.notifiedContacts.length) },
         { label: "Services", value: String(alert.notifiedServices.length) },
       ],
@@ -470,6 +491,7 @@ export function mapMarkers({
       latitude: alert.latitude,
       layer: "emergency",
       longitude: alert.longitude,
+      trail: trailsByAlert.get(alert._id),
       meta: locationFromAlert(alert),
       status: formatLabel(alert.status),
       title: `${formatLabel(alert.type)} alert`,

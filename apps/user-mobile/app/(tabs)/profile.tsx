@@ -1,11 +1,14 @@
+import { useLocationContext } from '@/components/LocationProvider';
+import { hasBackgroundPermission, requestBackgroundPermission } from '@/lib/location';
 import { colors, fontSizes, radii, shadows, spacing } from '@/lib/theme';
 import { api } from '@311-security/backend/convex/_generated/api';
 import { useAuth, useUser } from '@clerk/expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQuery } from 'convex/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert,
+  Linking,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -35,6 +38,50 @@ export default function ProfileScreen() {
   const [contactName, setContactName] = useState('');
   const [contactPhone, setContactPhone] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const { permission, sharingEnabled, setSharingEnabled } = useLocationContext();
+  const [alwaysAllowed, setAlwaysAllowed] = useState(false);
+
+  useEffect(() => {
+    void hasBackgroundPermission().then(setAlwaysAllowed);
+  }, [permission]);
+
+  const locationSubtitle = !sharingEnabled
+    ? 'Location sharing is off'
+    : permission === 'denied'
+      ? 'Permission denied — tap to fix'
+      : alwaysAllowed
+        ? 'On · SOS tracking & zone alerts work in background'
+        : 'On while app is open · tap to allow background';
+
+  const handleLocationSettings = () => {
+    Alert.alert(
+      'Location settings',
+      'Your location powers live SOS tracking, danger-zone warnings and alerts about incidents near you. It is never shown to other users.',
+      [
+        sharingEnabled
+          ? {
+              text: 'Turn off sharing',
+              style: 'destructive',
+              onPress: () => void setSharingEnabled(false),
+            }
+          : { text: 'Turn on sharing', onPress: () => void setSharingEnabled(true) },
+        ...(sharingEnabled && !alwaysAllowed
+          ? [
+              {
+                text: 'Allow in background',
+                onPress: () =>
+                  void requestBackgroundPermission().then((granted) => {
+                    setAlwaysAllowed(granted);
+                    if (!granted) void Linking.openSettings();
+                  }),
+              },
+            ]
+          : []),
+        { text: 'Open phone settings', onPress: () => void Linking.openSettings() },
+        { text: 'Close', style: 'cancel' as const },
+      ],
+    );
+  };
 
   const fullName = profile?.fullName ?? user?.fullName ?? 'Your Name';
   const phoneNumber = user?.primaryPhoneNumber?.phoneNumber ?? '';
@@ -97,7 +144,8 @@ export default function ProfileScreen() {
       iconColor: '#10B981',
       iconBg: '#D1FAE5',
       label: 'Location Settings',
-      subtitle: 'Manage location permissions',
+      subtitle: locationSubtitle,
+      onPress: handleLocationSettings,
     },
     {
       icon: 'shield-outline',

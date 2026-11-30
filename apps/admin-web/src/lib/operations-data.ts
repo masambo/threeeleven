@@ -29,6 +29,8 @@ export type MapMarker = {
     points?: Array<{ latitude: number; longitude: number }>;
   };
   layer?: MapLayer;
+  /** Live movement trail (oldest first), drawn as a line ending at the marker. */
+  trail?: Array<{ latitude: number; longitude: number }>;
   meta?: string;
   status?: string;
   title?: string;

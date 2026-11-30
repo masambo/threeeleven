@@ -23,6 +23,7 @@ function getNotifMeta(type: string): NotifMeta {
     case 'missing_update':
       return { icon: 'person-outline', iconColor: '#8B5CF6', iconBg: '#EDE9FE' };
     case 'danger_zone_nearby':
+    case 'crime_nearby':
       return { icon: 'location-outline', iconColor: colors.danger, iconBg: colors.dangerBg };
     case 'system':
     default:

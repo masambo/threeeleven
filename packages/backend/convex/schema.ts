@@ -142,6 +142,9 @@ export default defineSchema({
     notifiedServices: v.array(v.string()),
     // Region of the user at trigger time; scopes which admins can see it.
     region: v.optional(v.string()),
+    // Latest live-tracking fix (latitude/longitude above are kept current).
+    locationAccuracy: v.optional(v.number()),
+    lastLocationAt: v.optional(v.number()),
     legacySupabaseId: v.optional(v.string()),
     updatedAt: v.number(),
   })
@@ -245,10 +248,25 @@ export default defineSchema({
     longitude: v.number(),
     accuracy: v.optional(v.number()),
     source: v.optional(v.string()),
+    // Grid cell (see geo.ts `cellKey`) used to find users near a point.
+    cell: v.optional(v.string()),
     updatedAt: v.number(),
   })
     .index("by_userId", ["userId"])
-    .index("by_updatedAt", ["updatedAt"]),
+    .index("by_updatedAt", ["updatedAt"])
+    .index("by_cell_and_updatedAt", ["cell", "updatedAt"]),
+
+  // Live GPS trail sent by a phone while its emergency alert is active.
+  emergencyLocationPoints: defineTable({
+    alertId: v.id("emergencyAlerts"),
+    userId: v.id("users"),
+    latitude: v.number(),
+    longitude: v.number(),
+    accuracy: v.optional(v.number()),
+    speed: v.optional(v.number()),
+    heading: v.optional(v.number()),
+    recordedAt: v.number(),
+  }).index("by_alertId_and_recordedAt", ["alertId", "recordedAt"]),
 
   dangerZones: defineTable({
     name: v.string(),
@@ -292,6 +310,11 @@ export default defineSchema({
     longitude: v.optional(v.number()),
   })
     .index("by_userId_and_enteredAt", ["userId", "enteredAt"])
+    .index("by_userId_and_dangerZoneId_and_enteredAt", [
+      "userId",
+      "dangerZoneId",
+      "enteredAt",
+    ])
     .index("by_dangerZoneId_and_enteredAt", ["dangerZoneId", "enteredAt"]),
 
   proximityAlerts: defineTable({

@@ -110,21 +110,48 @@ export const syncProfile = mutation({
   },
 });
 
+/** Emails allowed to self-promote, from the Convex env var (comma-separated). */
+function bootstrapEmails(): Set<string> {
+  return new Set(
+    (process.env.SUPER_ADMIN_BOOTSTRAP_EMAILS ?? "")
+      .split(",")
+      .map((email) => email.trim().toLowerCase())
+      .filter((email) => email.length > 0),
+  );
+}
+
+/**
+ * Promotes the signed-in user to super admin only if their verified email
+ * is listed in SUPER_ADMIN_BOOTSTRAP_EMAILS (set with `npx convex env set`).
+ * Without the list nobody can self-promote, so signing in first after a
+ * fresh deploy no longer grants control of the platform.
+ */
 export const bootstrapFirstSuperAdmin = mutation({
   args: {},
   handler: async (ctx) => {
+    const identity = await requireIdentity(ctx);
     const user = await requireUser(ctx);
-    const existingSuperAdmin = await ctx.db
-      .query("users")
-      .withIndex("by_role", (q) => q.eq("role", "super_admin"))
-      .take(1);
+    if (user.role === "super_admin") {
+      return user;
+    }
 
-    if (existingSuperAdmin.length > 0 && user.role !== "super_admin") {
+    const allowed = bootstrapEmails();
+    if (allowed.size === 0) {
+      throw new Error(
+        "Super-admin bootstrap is disabled: set SUPER_ADMIN_BOOTSTRAP_EMAILS on the Convex deployment",
+      );
+    }
+    const email = (identity.email ?? "").trim().toLowerCase();
+    if (email.length === 0 || !allowed.has(email)) {
       throw new Error("Unauthorized");
+    }
+    if (identity.emailVerified === false) {
+      throw new Error("Verify your email address before claiming super-admin access");
     }
 
     await ctx.db.patch(user._id, {
       role: "super_admin",
+      isActive: true,
       isVerified: true,
       updatedAt: Date.now(),
     });

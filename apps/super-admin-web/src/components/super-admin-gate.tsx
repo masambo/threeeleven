@@ -33,8 +33,9 @@ export function SuperAdminGate({ children }: { children: ReactNode }) {
       <div className="flex min-h-[40vh] flex-col items-center justify-center gap-2 text-center">
         <p className="text-lg font-semibold text-slate-900">Super admin required</p>
         <p className="max-w-md text-sm text-slate-600">
-          The first signed-in user is promoted automatically. Additional super
-          admins must be assigned from an existing super-admin account.
+          Only accounts whose email is listed in SUPER_ADMIN_BOOTSTRAP_EMAILS on
+          the Convex deployment are promoted automatically. Sign in with a
+          listed, verified email, or ask an existing super admin.
         </p>
       </div>
     );

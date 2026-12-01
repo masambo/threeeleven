@@ -3,7 +3,8 @@
 import { api } from "@311-security/backend/convex/_generated/api";
 import { useAuth } from "@clerk/nextjs";
 import { useConvexAuth, useQuery } from "convex/react";
-import type { ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, type ReactNode } from "react";
 
 type AllowedRole = "admin" | "super_admin";
 
@@ -62,6 +63,14 @@ function ClerkAdminGate({
 }) {
   const { isLoaded, isSignedIn } = useAuth();
   const { isAuthenticated } = useConvexAuth();
+  const router = useRouter();
+  // No Clerk middleware guards /dashboard, so send signed-out visitors to
+  // sign-in instead of leaving them on "Checking session...".
+  useEffect(() => {
+    if (isLoaded && !isSignedIn) {
+      router.replace("/sign-in");
+    }
+  }, [isLoaded, isSignedIn, router]);
   const profile = useQuery(
     api.users.current,
     isLoaded && isSignedIn && isAuthenticated ? {} : "skip",

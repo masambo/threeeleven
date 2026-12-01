@@ -12,6 +12,19 @@ export type PlaceName = {
   label: string;
 };
 
+export function formatCurrentLocation(location: CurrentLocation, fallbackLabel?: string) {
+  const coordinates = `${location.latitude.toFixed(5)}, ${location.longitude.toFixed(5)}`;
+
+  return fallbackLabel !== undefined && fallbackLabel.length > 0
+    ? `${fallbackLabel} - GPS ${coordinates}`
+    : `GPS ${coordinates}`;
+}
+
+export async function getLocationPermissionStatus() {
+  const permission = await Location.getForegroundPermissionsAsync();
+  return permission.status;
+}
+
 export async function hasForegroundPermission(): Promise<boolean> {
   const permission = await Location.getForegroundPermissionsAsync();
   return permission.status === Location.PermissionStatus.GRANTED;
@@ -47,9 +60,27 @@ function toCurrentLocation(position: Location.LocationObject): CurrentLocation {
   };
 }
 
+/** A recent fix without prompting for permission (null if not granted). */
+export async function getKnownLocation(): Promise<CurrentLocation | null> {
+  if (!(await hasForegroundPermission())) {
+    return null;
+  }
+
+  const position =
+    (await Location.getLastKnownPositionAsync({
+      maxAge: 300000,
+      requiredAccuracy: 1000,
+    })) ??
+    (await Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.Balanced,
+    }).catch(() => null));
+
+  return position === null ? null : toCurrentLocation(position);
+}
+
 /**
- * One position fix. `precise` uses the GPS chip (slower, accurate to a few
- * metres) — use it for SOS and incident reports.
+ * One position fix, asking for permission if needed. `precise` uses the
+ * highest GPS accuracy (slower, a few metres) — use it for SOS alerts.
  */
 export async function getCurrentLocation(
   { precise = false }: { precise?: boolean } = {},
@@ -58,16 +89,17 @@ export async function getCurrentLocation(
     return null;
   }
 
-  try {
-    const position = await Location.getCurrentPositionAsync({
-      accuracy: precise ? Location.Accuracy.Highest : Location.Accuracy.Balanced,
-    });
-    return toCurrentLocation(position);
-  } catch {
+  const position = await Location.getCurrentPositionAsync({
+    accuracy: precise ? Location.Accuracy.Highest : Location.Accuracy.High,
+  }).catch(async () => {
     // GPS can time out indoors; a recent cached fix is better than nothing.
-    const lastKnown = await Location.getLastKnownPositionAsync({ maxAge: 5 * 60_000 });
-    return lastKnown ? toCurrentLocation(lastKnown) : null;
-  }
+    return await Location.getLastKnownPositionAsync({
+      maxAge: 120000,
+      requiredAccuracy: 500,
+    });
+  });
+
+  return position === null ? null : toCurrentLocation(position);
 }
 
 /** Town and region names for a point, using the phone's built-in geocoder. */

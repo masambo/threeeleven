@@ -40,6 +40,23 @@ export const trigger = mutation({
   handler: async (ctx, args) => {
     const user = await requireUser(ctx);
     const now = Date.now();
+    const emergencyContacts = await ctx.db
+      .query("emergencyContacts")
+      .withIndex("by_userId_and_isActive", (q) =>
+        q.eq("userId", user._id).eq("isActive", true),
+      )
+      .take(10);
+    const senderContact = [
+      user.fullName,
+      user.phoneNumber ?? undefined,
+      user.email,
+    ].filter((value): value is string => value !== undefined && value.length > 0);
+    const contactDetails = [
+      senderContact.length > 0 ? `Sender: ${senderContact.join(" | ")}` : undefined,
+      ...emergencyContacts.map(
+        (contact) => `${contact.name}: ${contact.phoneNumber}`,
+      ),
+    ].filter((value): value is string => value !== undefined);
 
     const alertId = await ctx.db.insert("emergencyAlerts", {
       userId: user._id,
@@ -51,7 +68,7 @@ export const trigger = mutation({
       isActive: true,
       triggeredAt: now,
       status: "active",
-      notifiedContacts: args.notifiedContacts ?? [],
+      notifiedContacts: args.notifiedContacts ?? contactDetails,
       notifiedServices: args.notifiedServices ?? [],
       region: user.region,
       locationAccuracy: args.accuracy,
@@ -429,5 +446,52 @@ export const getForAdmin = query({
         recordedAt: point.recordedAt,
       })),
     };
+  },
+});
+
+export const updateLocation = mutation({
+  args: {
+    alertId: v.id("emergencyAlerts"),
+    latitude: v.number(),
+    longitude: v.number(),
+    locationDescription: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx);
+    const alert = await ctx.db.get(args.alertId);
+
+    if (alert === null || alert.userId !== user._id) {
+      throw new Error("Emergency alert not found");
+    }
+
+    if (!alert.isActive) {
+      return alert;
+    }
+    if (!isValidLatLng(args)) {
+      throw new Error("Invalid coordinates");
+    }
+
+    // Record it in the live trail too, so responders see this update the same
+    // way as continuous tracking points (appendLocations).
+    const now = Date.now();
+    await ctx.db.insert("emergencyLocationPoints", {
+      alertId: alert._id,
+      userId: user._id,
+      latitude: args.latitude,
+      longitude: args.longitude,
+      recordedAt: now,
+    });
+    await ctx.db.patch(args.alertId, {
+      latitude: args.latitude,
+      longitude: args.longitude,
+      // Keep the existing landmark text unless a new one was sent.
+      ...(args.locationDescription !== undefined
+        ? { locationDescription: args.locationDescription }
+        : {}),
+      lastLocationAt: now,
+      updatedAt: now,
+    });
+
+    return await ctx.db.get(args.alertId);
   },
 });

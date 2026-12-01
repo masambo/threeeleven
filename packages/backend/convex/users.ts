@@ -112,11 +112,12 @@ export const syncProfile = mutation({
 
 /** Emails allowed to self-promote, from the Convex env var (comma-separated). */
 function bootstrapEmails(): Set<string> {
+  const raw: string = process.env.SUPER_ADMIN_BOOTSTRAP_EMAILS ?? "";
   return new Set(
-    (process.env.SUPER_ADMIN_BOOTSTRAP_EMAILS ?? "")
+    raw
       .split(",")
-      .map((email) => email.trim().toLowerCase())
-      .filter((email) => email.length > 0),
+      .map((email: string) => email.trim().toLowerCase())
+      .filter((email: string) => email.length > 0),
   );
 }
 

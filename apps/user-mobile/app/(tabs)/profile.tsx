@@ -2,9 +2,10 @@ import { useLocationContext } from '@/components/LocationProvider';
 import { hasBackgroundPermission, requestBackgroundPermission } from '@/lib/location';
 import { colors, fontSizes, radii, shadows, spacing } from '@/lib/theme';
 import { api } from '@311-security/backend/convex/_generated/api';
-import { useAuth, useUser } from '@clerk/expo';
+import { useAuth } from '@clerk/expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQuery } from 'convex/react';
+import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
   Alert,
@@ -17,6 +18,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 interface SettingsRow {
   icon: keyof typeof Ionicons.glyphMap;
@@ -27,12 +29,40 @@ interface SettingsRow {
   onPress?: () => void;
 }
 
+const clerkConfigured = Boolean(process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY);
+
 export default function ProfileScreen() {
+  return clerkConfigured ? <ClerkProfileScreen /> : <DemoProfileScreen />;
+}
+
+function DemoProfileScreen() {
+  return (
+    <ProfileContent
+      onSignOut={() => {
+        Alert.alert('Demo mode', 'Clerk login is not configured in this build.');
+      }}
+    />
+  );
+}
+
+function ClerkProfileScreen() {
+  const router = useRouter();
   const { signOut } = useAuth();
-  const { user } = useUser();
+
+  const handleSignOut = () => {
+    void signOut().then(() => {
+      router.replace('/sign-in');
+    });
+  };
+
+  return <ProfileContent onSignOut={handleSignOut} />;
+}
+
+function ProfileContent({ onSignOut }: { onSignOut: () => void }) {
   const profile = useQuery(api.users.current);
   const contacts = useQuery(api.emergencyContacts.listMine, {});
   const upsertContact = useMutation(api.emergencyContacts.upsert);
+  const insets = useSafeAreaInsets();
 
   const [showAddContact, setShowAddContact] = useState(false);
   const [contactName, setContactName] = useState('');
@@ -83,8 +113,8 @@ export default function ProfileScreen() {
     );
   };
 
-  const fullName = profile?.fullName ?? user?.fullName ?? 'Your Name';
-  const phoneNumber = user?.primaryPhoneNumber?.phoneNumber ?? '';
+  const fullName = profile?.fullName ?? 'Demo User';
+  const phoneNumber = profile?.phoneNumber ?? '';
   const initials = fullName
     .split(' ')
     .map((n) => n[0])
@@ -112,13 +142,6 @@ export default function ProfileScreen() {
     } finally {
       setIsSubmitting(false);
     }
-  };
-
-  const handleSignOut = () => {
-    Alert.alert('Sign out', 'Are you sure you want to sign out?', [
-      { style: 'cancel', text: 'Cancel' },
-      { onPress: () => void signOut(), style: 'destructive', text: 'Sign out' },
-    ]);
   };
 
   const ACCOUNT_SETTINGS: SettingsRow[] = [
@@ -176,11 +199,11 @@ export default function ProfileScreen() {
   return (
     <SafeAreaView style={profileStyles.safe}>
       <ScrollView
-        contentContainerStyle={profileStyles.scrollContent}
+        contentContainerStyle={[profileStyles.scrollContent, { paddingBottom: insets.bottom + spacing['2xl'] }]}
         showsVerticalScrollIndicator={false}
       >
         {/* ── Blue profile header ── */}
-        <View style={profileStyles.header}>
+        <View style={[profileStyles.header, { paddingTop: insets.top + spacing.md }]}>
           <View style={profileStyles.headerTop}>
             <View style={profileStyles.backPlaceholder} />
             <Text style={profileStyles.headerTitle}>Profile</Text>
@@ -302,7 +325,7 @@ export default function ProfileScreen() {
           <SettingsSection label="Support" rows={SUPPORT_SETTINGS} />
 
           {/* ── Sign out ── */}
-          <Pressable onPress={handleSignOut} style={profileStyles.signOutBtn}>
+          <Pressable onPress={onSignOut} style={profileStyles.signOutBtn}>
             <Ionicons color={colors.danger} name="log-out-outline" size={20} />
             <Text style={profileStyles.signOutText}>Sign Out</Text>
           </Pressable>

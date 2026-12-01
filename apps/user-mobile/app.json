@@ -9,6 +9,7 @@
     "userInterfaceStyle": "light",
     "ios": {
       "infoPlist": {
+        "NSCameraUsageDescription": "3:11 Security uses your camera to scan serial numbers and product barcodes.",
         "NSLocationWhenInUseUsageDescription": "3:11 Security uses your location to attach accurate coordinates to emergency alerts and reports, and to warn you about nearby danger zones.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "3:11 Security uses your location in the background only while you have an active SOS (so responders can follow you) and to warn you when you enter a danger zone."
       },
@@ -23,6 +24,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "permissions": [
+        "CAMERA",
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
         "ACCESS_BACKGROUND_LOCATION",
@@ -36,7 +38,6 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "@clerk/expo",
       [
         "expo-location",
         {
@@ -54,12 +55,21 @@
         }
       ],
       [
+        "expo-camera",
+        {
+          "cameraPermission": "3:11 Security uses your camera to scan serial numbers and product barcodes."
+        }
+      ],
+      [
         "expo-notifications",
         {
           "color": "#DC2626"
         }
       ],
-      "expo-router"
+      "expo-router",
+      "@clerk/expo",
+      "expo-audio",
+      "expo-web-browser"
     ]
   }
 }

@@ -1,83 +1,222 @@
-import { styles } from '@/lib/styles';
+import { colors, fontSizes, radii, shadows, spacing } from '@/lib/theme';
 import { api } from '@311-security/backend/convex/_generated/api';
-import { useMutation, useQuery } from 'convex/react';
-import { useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useQuery } from 'convex/react';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const LIST_ARGS = {
-  paginationOpts: { cursor: null, numItems: 10 },
+  paginationOpts: { cursor: null, numItems: 20 },
 } as const;
 
+const missingPersonIcon = require('../../assets/missing person.png');
+
 export default function MissingScreen() {
-  const createReport = useMutation(api.missingReports.create);
+  const insets = useSafeAreaInsets();
   const publicReports = useQuery(api.missingReports.publicApproved, LIST_ARGS);
-  const myReports = useQuery(api.missingReports.mine, LIST_ARGS);
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [personName, setPersonName] = useState('');
-  const [lastSeenLocation, setLastSeenLocation] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const handleSubmit = async () => {
-    if (!title.trim() || !description.trim() || isSubmitting) {
-      return;
-    }
-
-    setIsSubmitting(true);
-    try {
-      await createReport({
-        reportType: 'missing_person',
-        title: title.trim(),
-        description: description.trim(),
-        personName: personName.trim() || undefined,
-        lastSeenLocation: lastSeenLocation.trim() || undefined,
-      });
-      setTitle('');
-      setDescription('');
-      setPersonName('');
-      setLastSeenLocation('');
-      Alert.alert('Report submitted', 'Your missing report is awaiting admin review.');
-    } catch (error) {
-      Alert.alert('Submission failed', error instanceof Error ? error.message : 'Try again.');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
+  const missingPeople = (publicReports?.page ?? []).filter(
+    (report) => report.reportType === 'missing_person',
+  );
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.eyebrow}>Missing reports</Text>
-      <Text style={styles.title}>Report a missing person</Text>
-
-      <View style={styles.list}>
-        <TextInput onChangeText={setTitle} placeholder="Report title" placeholderTextColor="#94a3b8" style={styles.input} value={title} />
-        <TextInput onChangeText={setPersonName} placeholder="Person name" placeholderTextColor="#94a3b8" style={styles.input} value={personName} />
-        <TextInput onChangeText={setLastSeenLocation} placeholder="Last seen location" placeholderTextColor="#94a3b8" style={styles.input} value={lastSeenLocation} />
-        <TextInput multiline onChangeText={setDescription} placeholder="Description" placeholderTextColor="#94a3b8" style={styles.input} value={description} />
-        <Pressable disabled={isSubmitting} onPress={() => void handleSubmit()} style={styles.primaryButton}>
-          <Text style={styles.primaryButtonText}>{isSubmitting ? 'Submitting...' : 'Submit missing report'}</Text>
-        </Pressable>
+    <ScrollView
+      contentContainerStyle={[screenStyles.container, { paddingTop: insets.top + spacing.md }]}
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={screenStyles.hero}>
+        <View style={screenStyles.heroIcon}>
+          <Image resizeMode="contain" source={missingPersonIcon} style={screenStyles.heroImage} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={screenStyles.eyebrow}>Missing persons</Text>
+          <Text style={screenStyles.title}>Published cases</Text>
+          <Text style={screenStyles.body}>Admin-approved missing-person notices for the public.</Text>
+        </View>
       </View>
 
-      <Text style={[styles.title, { fontSize: 22, marginTop: 24 }]}>Published cases</Text>
-      <View style={styles.list}>
-        {(publicReports?.page ?? []).map((report) => (
-          <View key={report._id} style={styles.card}>
-            <Text style={styles.cardTitle}>{report.title}</Text>
-            <Text style={styles.cardMeta}>{report.lastSeenLocation ?? 'Location unknown'}</Text>
+      <View style={screenStyles.list}>
+        {missingPeople.length === 0 ? (
+          <View style={screenStyles.emptyCard}>
+            <Image resizeMode="contain" source={missingPersonIcon} style={screenStyles.emptyImage} />
+            <Text style={screenStyles.emptyTitle}>No published missing-person cases</Text>
+            <Text style={screenStyles.emptyText}>Approved notices from admins will appear here.</Text>
           </View>
-        ))}
-      </View>
-
-      <Text style={[styles.title, { fontSize: 22, marginTop: 24 }]}>Your submissions</Text>
-      <View style={styles.list}>
-        {(myReports?.page ?? []).map((report) => (
-          <View key={report._id} style={styles.card}>
-            <Text style={styles.cardTitle}>{report.title}</Text>
-            <Text style={styles.cardMeta}>Status: {report.status}</Text>
-          </View>
-        ))}
+        ) : (
+          missingPeople.map((report) => (
+            <View key={report._id} style={screenStyles.caseCard}>
+              {report.photoUrls?.[0] ? (
+                <Image source={{ uri: report.photoUrls[0] }} style={screenStyles.casePhoto} />
+              ) : (
+                <View style={screenStyles.casePhotoFallback}>
+                  <Image resizeMode="contain" source={missingPersonIcon} style={screenStyles.fallbackImage} />
+                </View>
+              )}
+              <View style={screenStyles.caseBody}>
+                <Text style={screenStyles.caseTitle}>{report.personName || report.title}</Text>
+                <View style={screenStyles.metaLine}>
+                  <Ionicons color={colors.primary} name="location-outline" size={16} />
+                  <Text style={screenStyles.metaText}>{report.lastSeenLocation ?? 'Location not listed'}</Text>
+                </View>
+                <Text numberOfLines={3} style={screenStyles.description}>
+                  {report.description}
+                </Text>
+                {report.contactPhone ? (
+                  <View style={screenStyles.contactBadge}>
+                    <Ionicons color={colors.success} name="call-outline" size={14} />
+                    <Text style={screenStyles.contactText}>{report.contactPhone}</Text>
+                  </View>
+                ) : null}
+              </View>
+            </View>
+          ))
+        )}
       </View>
     </ScrollView>
   );
 }
+
+const screenStyles = StyleSheet.create({
+  container: {
+    backgroundColor: '#EEF4FF',
+    flexGrow: 1,
+    gap: spacing.base,
+    padding: spacing.base,
+    paddingBottom: spacing['3xl'],
+  },
+  hero: {
+    alignItems: 'center',
+    backgroundColor: colors.primaryHeader,
+    borderRadius: radii.xl,
+    flexDirection: 'row',
+    gap: spacing.base,
+    padding: spacing.lg,
+    ...shadows.md,
+  },
+  heroIcon: {
+    alignItems: 'center',
+    backgroundColor: '#EAF8FA',
+    borderRadius: radii.lg,
+    height: 70,
+    justifyContent: 'center',
+    width: 70,
+  },
+  heroImage: {
+    height: 58,
+    width: 58,
+  },
+  eyebrow: {
+    color: colors.blue200,
+    fontSize: fontSizes.xs,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+  },
+  title: {
+    color: colors.textInverse,
+    fontSize: fontSizes['2xl'],
+    fontWeight: '900',
+    marginTop: 2,
+  },
+  body: {
+    color: colors.blue200,
+    fontSize: fontSizes.base,
+    lineHeight: 22,
+    marginTop: 3,
+  },
+  list: {
+    gap: spacing.md,
+  },
+  emptyCard: {
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderColor: 'rgba(17, 24, 39, 0.07)',
+    borderRadius: radii.xl,
+    borderWidth: 1,
+    gap: spacing.sm,
+    padding: spacing['2xl'],
+    ...shadows.md,
+  },
+  emptyImage: {
+    height: 62,
+    width: 62,
+  },
+  emptyTitle: {
+    color: colors.textPrimary,
+    fontSize: fontSizes.lg,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  emptyText: {
+    color: colors.textSecondary,
+    fontSize: fontSizes.base,
+    lineHeight: 22,
+    textAlign: 'center',
+  },
+  caseCard: {
+    backgroundColor: colors.surface,
+    borderColor: 'rgba(17, 24, 39, 0.07)',
+    borderRadius: radii.xl,
+    borderWidth: 1,
+    overflow: 'hidden',
+    ...shadows.md,
+    shadowColor: '#1E3A8A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+  },
+  casePhoto: {
+    aspectRatio: 16 / 10,
+    backgroundColor: colors.surfaceSecondary,
+    width: '100%',
+  },
+  casePhotoFallback: {
+    alignItems: 'center',
+    aspectRatio: 16 / 10,
+    backgroundColor: '#EAF8FA',
+    justifyContent: 'center',
+    width: '100%',
+  },
+  fallbackImage: {
+    height: 96,
+    width: 96,
+  },
+  caseBody: {
+    gap: spacing.sm,
+    padding: spacing.base,
+  },
+  caseTitle: {
+    color: colors.textPrimary,
+    fontSize: fontSizes.lg,
+    fontWeight: '900',
+  },
+  metaLine: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: spacing.xs,
+  },
+  metaText: {
+    color: colors.textSecondary,
+    flex: 1,
+    fontSize: fontSizes.sm,
+    fontWeight: '700',
+  },
+  description: {
+    color: colors.textSecondary,
+    fontSize: fontSizes.base,
+    lineHeight: 22,
+  },
+  contactBadge: {
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    backgroundColor: colors.successBg,
+    borderRadius: radii.full,
+    flexDirection: 'row',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+  },
+  contactText: {
+    color: colors.success,
+    fontSize: fontSizes.sm,
+    fontWeight: '900',
+  },
+});

@@ -1,173 +1,281 @@
-import { styles } from '@/lib/styles';
-import { getCurrentLocation, hasBackgroundPermission, requestBackgroundPermission } from '@/lib/location';
-import { colors } from '@/lib/theme';
+import { colors, fontSizes, radii, shadows, spacing } from '@/lib/theme';
 import { api } from '@311-security/backend/convex/_generated/api';
-import { useMutation, useQuery } from 'convex/react';
-import { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useQuery } from 'convex/react';
+import {
+  Image,
+  ImageSourcePropType,
+  Linking,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-type EmergencyType = 'panic' | 'medical' | 'fire' | 'crime_in_progress';
+type ServiceType = 'police' | 'ambulance' | 'fire' | 'gbv' | 'child_protection' | 'other';
+type EmergencyService = {
+  _id: string;
+  name: string;
+  type: ServiceType;
+  phoneNumber: string;
+  notes?: string;
+};
 
-/** Explains why we need "Always" access before the OS prompt appears. */
-function askForLiveTracking(): Promise<void> {
-  return new Promise((resolve) => {
-    Alert.alert(
-      'Keep sharing if your screen locks?',
-      'Allow location "Always" so responders can keep following your live location while your phone is in your pocket. It is only used during an active SOS and for danger-zone warnings.',
-      [
-        { text: 'Not now', style: 'cancel', onPress: () => resolve() },
-        {
-          text: 'Allow',
-          onPress: () => {
-            void requestBackgroundPermission().finally(resolve);
-          },
-        },
-      ],
-      { cancelable: false },
-    );
-  });
-}
+const DEFAULT_SERVICES: EmergencyService[] = [
+  {
+    _id: 'police-emergency',
+    name: 'Police Emergency',
+    notes: 'National police emergency line',
+    phoneNumber: '10111',
+    type: 'police',
+  },
+  {
+    _id: 'ambulance-emergency',
+    name: 'Ambulance',
+    notes: 'Medical emergency response',
+    phoneNumber: '211111',
+    type: 'ambulance',
+  },
+  {
+    _id: 'fire-emergency',
+    name: 'Fire Brigade',
+    notes: 'Fire and rescue services',
+    phoneNumber: '211111',
+    type: 'fire',
+  },
+  {
+    _id: 'city-of-windhoek',
+    name: 'City Police / Windhoek',
+    notes: 'Municipal emergency support',
+    phoneNumber: '061211111',
+    type: 'other',
+  },
+];
 
-function secondsAgo(timestamp: number, now: number) {
-  const seconds = Math.max(0, Math.round((now - timestamp) / 1000));
-  return seconds < 60 ? `${seconds}s ago` : `${Math.round(seconds / 60)} min ago`;
-}
+const ambulanceIcon = require('../../assets/emergency_ambulance-removebg-preview.webp');
+const fireTruckIcon = require('../../assets/emergency_fire_truck-removebg-preview.webp');
+const policeIcon = require('../../assets/namibianpolice.webp');
+const cityIcon = require('../../assets/Logo_Windhoek_City_Police.svg.webp');
+const emergencyNumbersIcon = require('../../assets/final_emergency_numbers-removebg-preview.webp');
+
+const SERVICE_COLORS: Record<ServiceType, { background: string; accent: string }> = {
+  ambulance: { background: '#E7F7EF', accent: '#059669' },
+  child_protection: { background: '#F0ECFF', accent: '#7C3AED' },
+  fire: { background: '#FFE9EC', accent: '#DC2626' },
+  gbv: { background: '#FFF6D8', accent: '#D97706' },
+  other: { background: '#E8F1FF', accent: '#2563EB' },
+  police: { background: '#E8F1FF', accent: '#1D4ED8' },
+};
 
 export default function EmergencyScreen() {
-  const triggerAlert = useMutation(api.emergencyAlerts.trigger);
-  const markSafe = useMutation(api.emergencyAlerts.markSafe);
-  const activeAlert = useQuery(api.emergencyAlerts.myActive);
-  const [description, setDescription] = useState('');
-  const [location, setLocation] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [now, setNow] = useState(Date.now());
+  const services = useQuery(api.emergencyServices.active, {});
+  const insets = useSafeAreaInsets();
+  const serviceList = (services ?? DEFAULT_SERVICES) as EmergencyService[];
 
-  useEffect(() => {
-    if (!activeAlert) return;
-    const timer = setInterval(() => setNow(Date.now()), 5_000);
-    return () => clearInterval(timer);
-  }, [activeAlert]);
-
-  const handleTrigger = async (type: EmergencyType) => {
-    if (isSubmitting) {
-      return;
-    }
-
-    setIsSubmitting(true);
-    try {
-      // Send the alert as fast as possible; live tracking refines it after.
-      const currentLocation = await getCurrentLocation({ precise: true });
-      await triggerAlert({
-        type,
-        description: description.trim() || undefined,
-        locationDescription: location.trim() || undefined,
-        latitude: currentLocation?.latitude,
-        longitude: currentLocation?.longitude,
-        accuracy: currentLocation?.accuracy,
-      });
-      setDescription('');
-
-      if (currentLocation && !(await hasBackgroundPermission())) {
-        await askForLiveTracking();
-      }
-
-      Alert.alert(
-        'Emergency sent',
-        currentLocation
-          ? 'Responders have been notified and can see your live location.'
-          : 'Responders have been notified, but location permission was not granted. Describe where you are in the details.',
-      );
-    } catch (error) {
-      Alert.alert('Emergency failed', error instanceof Error ? error.message : 'Try again.');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleMarkSafe = () => {
-    if (!activeAlert) return;
-    Alert.alert('Mark yourself safe?', 'This closes your SOS and stops sharing your live location.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: "I'm safe",
-        onPress: () => {
-          void markSafe({ alertId: activeAlert._id }).catch((error: unknown) =>
-            Alert.alert('Could not update', error instanceof Error ? error.message : 'Try again.'),
-          );
-        },
-      },
-    ]);
+  const callNumber = (phoneNumber: string) => {
+    void Linking.openURL(`tel:${phoneNumber.replace(/\s/g, '')}`);
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.eyebrow}>Emergency</Text>
-      <Text style={styles.title}>Immediate help</Text>
-
-      {activeAlert ? (
-        <View
-          style={{
-            backgroundColor: colors.dangerBg,
-            borderColor: colors.danger,
-            borderRadius: 12,
-            borderWidth: 1,
-            gap: 6,
-            padding: 16,
-          }}
-        >
-          <Text style={{ color: colors.danger, fontSize: 16, fontWeight: '700' }}>
-            ● SOS active — sharing live location
-          </Text>
-          <Text style={{ color: colors.textPrimary }}>
-            Status: {activeAlert.status.replace(/_/g, ' ')}
-          </Text>
-          <Text style={{ color: colors.textSecondary }}>
-            {activeAlert.lastLocationAt
-              ? `Last location sent ${secondsAgo(activeAlert.lastLocationAt, now)}` +
-                (activeAlert.locationAccuracy
-                  ? ` (±${Math.round(activeAlert.locationAccuracy)} m)`
-                  : '')
-              : 'Waiting for GPS fix…'}
-          </Text>
-          <Pressable onPress={handleMarkSafe} style={[styles.primaryButton, { marginTop: 8 }]}>
-            <Text style={styles.primaryButtonText}>I'm safe — stop sharing</Text>
-          </Pressable>
+    <ScrollView
+      contentContainerStyle={[screenStyles.container, { paddingTop: insets.top + spacing.md }]}
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={screenStyles.hero}>
+        <View style={screenStyles.heroIcon}>
+          <Image resizeMode="contain" source={emergencyNumbersIcon} style={screenStyles.heroImage} />
         </View>
-      ) : (
-        <Text style={styles.body}>
-          Trigger an emergency alert. Regional responders will be notified and can follow your live
-          location until the alert is closed.
-        </Text>
-      )}
+        <View style={screenStyles.heroText}>
+          <Text style={screenStyles.eyebrow}>Emergency numbers</Text>
+          <Text style={screenStyles.title}>Tap to dial</Text>
+          <Text style={screenStyles.body}>Police, ambulance, fire, and city services.</Text>
+        </View>
+      </View>
 
-      <TextInput
-        multiline
-        onChangeText={setDescription}
-        placeholder="Optional details"
-        placeholderTextColor="#94a3b8"
-        style={styles.input}
-        value={description}
-      />
-      <TextInput
-        onChangeText={setLocation}
-        placeholder="Landmark or address (optional)"
-        placeholderTextColor="#94a3b8"
-        style={styles.input}
-        value={location}
-      />
+      <View style={screenStyles.serviceList}>
+        {serviceList.map((service) => {
+          const colorsForService = getServiceColors(service);
 
-      <Pressable disabled={isSubmitting} onPress={() => void handleTrigger('panic')} style={styles.emergencyButton}>
-        <Text style={styles.primaryButtonText}>{isSubmitting ? 'Sending...' : 'Panic SOS'}</Text>
-      </Pressable>
-      <Pressable disabled={isSubmitting} onPress={() => void handleTrigger('medical')} style={styles.primaryButton}>
-        <Text style={styles.primaryButtonText}>Medical emergency</Text>
-      </Pressable>
-      <Pressable disabled={isSubmitting} onPress={() => void handleTrigger('fire')} style={styles.primaryButton}>
-        <Text style={styles.primaryButtonText}>Fire emergency</Text>
-      </Pressable>
-      <Pressable disabled={isSubmitting} onPress={() => void handleTrigger('crime_in_progress')} style={styles.primaryButton}>
-        <Text style={styles.primaryButtonText}>Crime in progress</Text>
-      </Pressable>
+          return (
+            <Pressable
+              key={service._id}
+              onPress={() => callNumber(service.phoneNumber)}
+              style={screenStyles.serviceCard}
+            >
+              <View
+                style={[
+                  screenStyles.serviceIconWrap,
+                  { backgroundColor: colorsForService.background },
+                ]}
+              >
+                <Image resizeMode="contain" source={getServiceIcon(service)} style={screenStyles.serviceIcon} />
+              </View>
+
+              <View style={screenStyles.serviceText}>
+                <Text style={screenStyles.serviceTitle}>{service.name}</Text>
+                <Text style={[screenStyles.serviceNumber, { color: colorsForService.accent }]}>
+                  {formatPhoneNumber(service.phoneNumber)}
+                </Text>
+                {service.notes ? <Text style={screenStyles.serviceNotes}>{service.notes}</Text> : null}
+              </View>
+
+              <View style={[screenStyles.callButton, { backgroundColor: colorsForService.background }]}>
+                <Ionicons color={colorsForService.accent} name="call" size={20} />
+              </View>
+            </Pressable>
+          );
+        })}
+      </View>
     </ScrollView>
   );
 }
+
+function getServiceIcon(service: EmergencyService): ImageSourcePropType {
+  const serviceName = service.name.toLowerCase();
+
+  if (serviceName.includes('windhoek') || serviceName.includes('city')) {
+    return cityIcon;
+  }
+
+  if (service.type === 'ambulance') {
+    return ambulanceIcon;
+  }
+
+  if (service.type === 'fire') {
+    return fireTruckIcon;
+  }
+
+  if (service.type === 'police') {
+    return policeIcon;
+  }
+
+  return cityIcon;
+}
+
+function getServiceColors(service: EmergencyService) {
+  const serviceName = service.name.toLowerCase();
+
+  if (serviceName.includes('windhoek') || serviceName.includes('city')) {
+    return SERVICE_COLORS.other;
+  }
+
+  return SERVICE_COLORS[service.type] ?? SERVICE_COLORS.other;
+}
+
+function formatPhoneNumber(phoneNumber: string) {
+  return phoneNumber.replace(/(\d{3})(?=\d)/g, '$1 ').trim();
+}
+
+const screenStyles = StyleSheet.create({
+  container: {
+    backgroundColor: '#EEF4FF',
+    flexGrow: 1,
+    gap: spacing.base,
+    padding: spacing.base,
+    paddingBottom: spacing['3xl'],
+  },
+  hero: {
+    alignItems: 'center',
+    backgroundColor: colors.primaryHeader,
+    borderRadius: radii.xl,
+    flexDirection: 'row',
+    gap: spacing.base,
+    padding: spacing.lg,
+    ...shadows.md,
+  },
+  heroIcon: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderColor: 'rgba(255,255,255,0.24)',
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    height: 72,
+    justifyContent: 'center',
+    width: 72,
+  },
+  heroImage: {
+    height: 58,
+    width: 58,
+  },
+  heroText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  eyebrow: {
+    color: colors.blue200,
+    fontSize: fontSizes.xs,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+  },
+  title: {
+    color: colors.textInverse,
+    fontSize: fontSizes['2xl'],
+    fontWeight: '900',
+    marginTop: 2,
+  },
+  body: {
+    color: colors.blue200,
+    fontSize: fontSizes.base,
+    lineHeight: 22,
+    marginTop: spacing.xs,
+  },
+  serviceList: {
+    gap: spacing.md,
+  },
+  serviceCard: {
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderColor: 'rgba(17, 24, 39, 0.07)',
+    borderRadius: radii.xl,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: spacing.md,
+    minHeight: 108,
+    padding: spacing.md,
+    ...shadows.md,
+    shadowColor: '#1E3A8A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+  },
+  serviceIconWrap: {
+    alignItems: 'center',
+    borderRadius: radii.lg,
+    height: 72,
+    justifyContent: 'center',
+    overflow: 'hidden',
+    width: 72,
+  },
+  serviceIcon: {
+    height: 62,
+    width: 62,
+  },
+  serviceText: {
+    flex: 1,
+  },
+  serviceTitle: {
+    color: colors.textPrimary,
+    fontSize: fontSizes.md,
+    fontWeight: '900',
+  },
+  serviceNumber: {
+    fontSize: fontSizes['2xl'],
+    fontWeight: '900',
+    marginTop: 2,
+  },
+  serviceNotes: {
+    color: colors.textSecondary,
+    fontSize: fontSizes.sm,
+    lineHeight: 18,
+    marginTop: 3,
+  },
+  callButton: {
+    alignItems: 'center',
+    borderRadius: radii.full,
+    height: 44,
+    justifyContent: 'center',
+    width: 44,
+  },
+});

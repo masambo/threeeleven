@@ -9,12 +9,13 @@ import {
   MapPinned,
   Megaphone,
   ShieldAlert,
+  Smartphone,
   UsersRound,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 export type Tone = "brand" | "emergency" | "warning" | "safety" | "muted";
-export type MapLayer = "alert" | "emergency" | "region" | "report" | "zone";
+export type MapLayer = "alert" | "emergency" | "heat" | "region" | "report" | "zone";
 export type MapMarker = {
   id?: string;
   label: string;
@@ -42,8 +43,9 @@ export const adminNavItems = [
   { label: "SOS alerts", href: "/dashboard/emergency", icon: ShieldAlert },
   { label: "Crime reports", href: "/dashboard/reports", icon: ClipboardList },
   { label: "Missing reports", href: "/dashboard/missing", icon: FileSearch },
+  { label: "Stolen registry", href: "/dashboard/stolen-items", icon: Smartphone },
+  { label: "Wanted persons", href: "/dashboard/wanted", icon: UsersRound },
   { label: "Safety alerts", href: "/dashboard/alerts", icon: Megaphone },
-  { label: "Danger zones", href: "/dashboard/danger-zones", icon: MapPinned },
   { label: "Users", href: "/dashboard/users", icon: UsersRound },
   { label: "Regions", href: "/dashboard/regions", icon: CircleDot },
 ] as const;
@@ -79,7 +81,7 @@ export const priorityQueue = [
     icon: ClipboardList,
   },
   {
-    title: "Danger zone update",
+    title: "Crime hotspot review",
     meta: "Walvis Bay • 44 min ago",
     status: "investigating",
     tone: "brand",
@@ -135,12 +137,12 @@ export const regions = [
   ["Khomas", "Windhoek", "3 active alerts", "4 admins", "Open"],
   ["Erongo", "Swakopmund", "2 pending reports", "2 admins", "Open"],
   ["Kavango East", "Rundu", "1 critical alert", "1 admin", "Open"],
-  ["Karas", "Keetmanshoop", "4 danger zones", "1 admin", "Open"],
+  ["Karas", "Keetmanshoop", "4 crime hotspots", "1 admin", "Open"],
 ];
 
 export const operationalSignals = [
   { label: "Active emergency alerts", value: "3", icon: ShieldAlert, tone: "emergency" },
   { label: "Notifications queued", value: "24", icon: Bell, tone: "brand" },
   { label: "Contacts notified", value: "11", icon: ContactRound, tone: "safety" },
-  { label: "Critical risk zones", value: "2", icon: AlertTriangle, tone: "warning" },
+  { label: "Critical crime hotspots", value: "2", icon: AlertTriangle, tone: "warning" },
 ] satisfies Array<{ label: string; value: string; icon: LucideIcon; tone: Tone }>;

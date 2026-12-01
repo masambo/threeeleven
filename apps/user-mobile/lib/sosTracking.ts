@@ -13,7 +13,7 @@
 import { api } from '@311-security/backend/convex/_generated/api';
 import type { Id } from '@311-security/backend/convex/_generated/dataModel';
 import * as Location from 'expo-location';
-import * as SecureStore from 'expo-secure-store';
+import * as SecureStore from './storage';
 import * as TaskManager from 'expo-task-manager';
 import { getBackgroundConvex } from './backgroundConvex';
 import { hasBackgroundPermission } from './location';

@@ -9,7 +9,7 @@
 import { api } from '@311-security/backend/convex/_generated/api';
 import { distanceMeters } from '@311-security/backend/convex/geo';
 import { useMutation } from 'convex/react';
-import * as SecureStore from 'expo-secure-store';
+import * as SecureStore from '../lib/storage';
 import {
   createContext,
   type ReactNode,

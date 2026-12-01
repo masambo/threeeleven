@@ -6,6 +6,7 @@ import {
   adminRegionScope,
   assertOwns,
   assertAdminCanAccessRegion,
+  getCurrentUser,
   requireAdmin,
   requireUser,
 } from "./auth";
@@ -171,7 +172,12 @@ export const activeForAdmin = query({
 export const myActive = query({
   args: {},
   handler: async (ctx) => {
-    const user = await requireUser(ctx);
+    // Mounted app-wide (SOS banner/tracker), including before sign-in or
+    // before ProfileSync creates the profile, so don't throw here.
+    const user = await getCurrentUser(ctx);
+    if (user === null || !user.isActive) {
+      return null;
+    }
     const latest = await ctx.db
       .query("emergencyAlerts")
       .withIndex("by_userId", (q) => q.eq("userId", user._id))

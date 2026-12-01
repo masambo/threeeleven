@@ -1,7 +1,7 @@
 import { api } from '@311-security/backend/convex/_generated/api';
 import { useAuth, useUser } from '@clerk/expo';
-import { useMutation } from 'convex/react';
-import { useEffect, useRef } from 'react';
+import { useConvexAuth, useMutation } from 'convex/react';
+import { useEffect, useRef, useState } from 'react';
 
 const clerkConfigured = Boolean(process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY);
 
@@ -34,16 +34,27 @@ function DemoProfileSync({ appType }: { appType: string }) {
 
 function ClerkProfileSync({ appType }: { appType: string }) {
   const syncProfile = useMutation(api.users.syncProfile);
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isSignedIn } = useAuth();
+  // Clerk can report "signed in" before Convex has the token; syncing then
+  // fails with "Not authenticated" and the profile is never created.
+  const { isAuthenticated } = useConvexAuth();
   const { user } = useUser();
   const syncedRef = useRef(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
-    if (!isLoaded || !isSignedIn || syncedRef.current) {
+    if (!isSignedIn) {
+      syncedRef.current = false;
+    }
+  }, [isSignedIn]);
+
+  useEffect(() => {
+    if (!isSignedIn || !isAuthenticated || syncedRef.current) {
       return;
     }
 
     syncedRef.current = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
     void syncProfile({
       appType,
@@ -51,8 +62,13 @@ function ClerkProfileSync({ appType }: { appType: string }) {
       profileImageUrl: user?.imageUrl ?? undefined,
     }).catch(() => {
       syncedRef.current = false;
+      timer = setTimeout(() => setRetry((n) => n + 1), 3000);
     });
-  }, [appType, isLoaded, isSignedIn, syncProfile, user?.fullName, user?.imageUrl]);
+
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [appType, isAuthenticated, isSignedIn, retry, syncProfile, user?.fullName, user?.imageUrl]);
 
   return null;
 }

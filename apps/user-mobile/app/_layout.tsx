@@ -6,6 +6,10 @@ import { ConvexProviderWithClerk } from 'convex/react-clerk';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 
+// Without this, any render error (e.g. a Convex query error re-thrown by
+// useQuery) closes the release app; Expo Router shows a "Try again" screen.
+export { ErrorBoundary } from 'expo-router';
+
 const convexUrl = process.env.EXPO_PUBLIC_CONVEX_URL ?? 'http://127.0.0.1:3210';
 const clerkPublishableKey = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY;
 const clerkConfigured = Boolean(clerkPublishableKey);

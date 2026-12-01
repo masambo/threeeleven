@@ -2,7 +2,7 @@ import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation, mutation, query } from "./_generated/server";
-import { assertOwns, requireAdmin, requireUser } from "./auth";
+import { assertOwns, requireAdmin, getActiveUser, requireUser } from "./auth";
 
 export const mine = query({
   args: {
@@ -10,7 +10,10 @@ export const mine = query({
     unreadOnly: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const user = await requireUser(ctx);
+    const user = await getActiveUser(ctx);
+    if (user === null) {
+      return { page: [], isDone: true, continueCursor: "" };
+    }
     if (args.unreadOnly === true) {
       return await ctx.db
         .query("notifications")
@@ -136,7 +139,10 @@ export const fanOutToActiveUsers = internalMutation({
 export const unreadCount = query({
   args: {},
   handler: async (ctx) => {
-    const user = await requireUser(ctx);
+    const user = await getActiveUser(ctx);
+    if (user === null) {
+      return 0;
+    }
     const unread = await ctx.db
       .query("notifications")
       .withIndex("by_userId_and_isRead", (q) =>

@@ -48,6 +48,17 @@ export async function getCurrentUser(ctx: Ctx): Promise<Doc<"users"> | null> {
     .unique();
 }
 
+/**
+ * The signed-in, active user, or null. For read-only "my data" queries that
+ * clients subscribe to app-wide: they can run before sign-in or before
+ * `syncProfile` has created the profile, and throwing there crashes the
+ * React Native release app (query errors are re-thrown during render).
+ */
+export async function getActiveUser(ctx: Ctx): Promise<Doc<"users"> | null> {
+  const user = await getCurrentUser(ctx);
+  return user !== null && user.isActive ? user : null;
+}
+
 export async function requireUser(ctx: Ctx): Promise<Doc<"users">> {
   const user = await getCurrentUser(ctx);
   if (user === null || !user.isActive) {

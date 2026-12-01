@@ -2,17 +2,18 @@
 
 import { api } from "@311-security/backend/convex/_generated/api";
 import { useAuth } from "@clerk/nextjs";
-import { useQuery } from "convex/react";
+import { useConvexAuth, useQuery } from "convex/react";
 import type { ReactNode } from "react";
 
 export function SuperAdminGate({ children }: { children: ReactNode }) {
   const { isLoaded, isSignedIn } = useAuth();
+  const { isAuthenticated } = useConvexAuth();
   const profile = useQuery(
     api.users.current,
-    isLoaded && isSignedIn ? {} : "skip",
+    isLoaded && isSignedIn && isAuthenticated ? {} : "skip",
   );
 
-  if (!isLoaded || !isSignedIn) {
+  if (!isLoaded || !isSignedIn || !isAuthenticated) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center text-sm text-slate-400">
         Checking session...
@@ -20,7 +21,8 @@ export function SuperAdminGate({ children }: { children: ReactNode }) {
     );
   }
 
-  if (profile === undefined) {
+  // null right after sign-in means ProfileSync hasn't created the profile yet.
+  if (profile === undefined || profile === null) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center text-sm text-slate-400">
         Syncing profile...

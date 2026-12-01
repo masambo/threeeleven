@@ -7,6 +7,7 @@ import {
   assertAdminCanAccessRegion,
   requireAdmin,
   requireSuperAdmin,
+  getActiveUser,
   requireUser,
 } from "./auth";
 import { canonicalRegion } from "./regions";
@@ -199,7 +200,9 @@ export const nearby = query({
     maxDistanceMeters: v.optional(v.number()),
   },
   handler: async (ctx, args): Promise<GeofenceZone[]> => {
-    await requireUser(ctx);
+    if ((await getActiveUser(ctx)) === null) {
+      return [];
+    }
     const origin = { latitude: args.latitude, longitude: args.longitude };
     if (!isValidLatLng(origin)) {
       return [];

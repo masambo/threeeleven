@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { assertOwns, requireUser } from "./auth";
+import { assertOwns, getActiveUser, requireUser } from "./auth";
 
 const relationship = v.union(
   v.literal("family"),
@@ -15,7 +15,10 @@ export const listMine = query({
     activeOnly: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const user = await requireUser(ctx);
+    const user = await getActiveUser(ctx);
+    if (user === null) {
+      return [];
+    }
     if (args.activeOnly === true) {
       return await ctx.db
         .query("emergencyContacts")

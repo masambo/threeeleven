@@ -46,6 +46,7 @@ export default function TabsLayout() {
         <Tabs.Screen name="stolen" />
         <Tabs.Screen name="serial-scanner" />
         <Tabs.Screen name="wanted" />
+        <Tabs.Screen name="my-reports" />
       </Tabs>
     </LocationProvider>
   );

@@ -205,6 +205,14 @@ function ProfileContent({ onSignOut }: { onSignOut: () => void }) {
       subtitle: 'Update your personal information',
       onPress: () => router.push('/profile-complete'),
     },
+    {
+      icon: 'document-text-outline',
+      iconColor: '#DC2626',
+      iconBg: '#FEE2E2',
+      label: 'My reports',
+      subtitle: 'Track the reports you have sent',
+      onPress: () => router.push('/(tabs)/my-reports'),
+    },
   ];
 
   const APP_SETTINGS: SettingsRow[] = [

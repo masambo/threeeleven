@@ -2,7 +2,15 @@ import { colors, fontSizes, radii, shadows, spacing } from '@/lib/theme';
 import { api } from '@311-security/backend/convex/_generated/api';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from 'convex/react';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  DetailSheet,
+  formatDateTime,
+  humanize,
+  toneFor,
+  type DetailContent,
+} from '@/components/DetailSheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const LIST_ARGS = {
@@ -15,6 +23,7 @@ export default function WantedScreen() {
   const wantedPersons = useQuery(api.wantedPersons.active, LIST_ARGS);
   const insets = useSafeAreaInsets();
   const items = wantedPersons?.page ?? [];
+  const [selected, setSelected] = useState<DetailContent | null>(null);
 
   return (
     <ScrollView
@@ -41,7 +50,36 @@ export default function WantedScreen() {
           </View>
         ) : (
           items.map((person) => (
-            <View key={person._id} style={screenStyles.personCard}>
+            <Pressable
+              accessibilityRole="button"
+              key={person._id}
+              onPress={() =>
+                setSelected({
+                  title: person.name,
+                  subtitle: person.alias ? `Also known as ${person.alias}` : 'Wanted by the police',
+                  icon: 'person-outline',
+                  badges: [
+                    { label: `${humanize(person.riskLevel)} risk`, tone: toneFor(person.riskLevel) },
+                    { label: 'Wanted', tone: 'danger' },
+                  ],
+                  images: person.imageUrls,
+                  descriptionLabel: 'Description',
+                  description: person.description,
+                  rows: [
+                    { label: 'Wanted for', value: person.wantedFor },
+                    { label: 'Alias', value: person.alias },
+                    { label: 'Last known', value: person.lastKnownLocation },
+                    { label: 'Published', value: formatDateTime(person.publishedAt) },
+                  ],
+                  location: person.lastKnownLocation ? { label: person.lastKnownLocation } : undefined,
+                  note: {
+                    label: 'Seen this person?',
+                    text: 'Do not approach. Call the police on 10111 or use PANIC if you are in danger.',
+                  },
+                })
+              }
+              style={({ pressed }) => [screenStyles.personCard, pressed ? { opacity: 0.85 } : null]}
+            >
               <View style={screenStyles.personTop}>
                 <View style={screenStyles.personIcon}>
                   <Ionicons color="#7C3AED" name="person" size={24} />
@@ -62,11 +100,13 @@ export default function WantedScreen() {
                   text={`Last known: ${person.lastKnownLocation ?? 'Unknown'}`}
                 />
               </View>
-              <Text style={screenStyles.cardBody}>{person.description}</Text>
-            </View>
+              <Text numberOfLines={3} style={screenStyles.cardBody}>{person.description}</Text>
+              <Text style={screenStyles.moreLink}>View details ›</Text>
+            </Pressable>
           ))
         )}
       </View>
+      <DetailSheet content={selected} onClose={() => setSelected(null)} />
     </ScrollView>
   );
 }
@@ -217,5 +257,10 @@ const screenStyles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: fontSizes.base,
     lineHeight: 22,
+  },
+  moreLink: {
+    color: colors.primary,
+    fontSize: fontSizes.sm,
+    fontWeight: '700',
   },
 });

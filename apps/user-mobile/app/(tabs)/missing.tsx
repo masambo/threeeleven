@@ -2,7 +2,9 @@ import { colors, fontSizes, radii, shadows, spacing } from '@/lib/theme';
 import { api } from '@311-security/backend/convex/_generated/api';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from 'convex/react';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { DetailSheet, formatDateTime, type DetailContent } from '@/components/DetailSheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const LIST_ARGS = {
@@ -17,6 +19,7 @@ export default function MissingScreen() {
   const missingPeople = (publicReports?.page ?? []).filter(
     (report) => report.reportType === 'missing_person',
   );
+  const [selected, setSelected] = useState<DetailContent | null>(null);
 
   return (
     <ScrollView
@@ -43,7 +46,38 @@ export default function MissingScreen() {
           </View>
         ) : (
           missingPeople.map((report) => (
-            <View key={report._id} style={screenStyles.caseCard}>
+            <Pressable
+              accessibilityRole="button"
+              key={report._id}
+              onPress={() =>
+                setSelected({
+                  title: report.personName || report.title,
+                  subtitle: report.publishedAt
+                    ? `Published ${formatDateTime(report.publishedAt)}`
+                    : undefined,
+                  icon: 'person-circle-outline',
+                  badges: [{ label: 'Missing person', tone: 'danger' }],
+                  images: report.photoUrls,
+                  descriptionLabel: 'Description',
+                  description: report.description,
+                  rows: [
+                    { label: 'Name', value: report.personName },
+                    { label: 'Age', value: report.age },
+                    { label: 'Last seen', value: report.lastSeenLocation },
+                    { label: 'Seen on', value: formatDateTime(report.lastSeenAt) },
+                    { label: 'Region', value: report.region },
+                    { label: 'Contact', value: report.contactPhone, kind: 'phone' },
+                    { label: 'Email', value: report.contactEmail },
+                  ],
+                  location: report.lastSeenLocation ? { label: report.lastSeenLocation } : undefined,
+                  note: {
+                    label: 'Have information?',
+                    text: 'Call the contact number above or the police on 10111.',
+                  },
+                })
+              }
+              style={({ pressed }) => [screenStyles.caseCard, pressed ? { opacity: 0.85 } : null]}
+            >
               {report.photoUrls?.[0] ? (
                 <Image source={{ uri: report.photoUrls[0] }} style={screenStyles.casePhoto} />
               ) : (
@@ -67,10 +101,11 @@ export default function MissingScreen() {
                   </View>
                 ) : null}
               </View>
-            </View>
+            </Pressable>
           ))
         )}
       </View>
+      <DetailSheet content={selected} onClose={() => setSelected(null)} />
     </ScrollView>
   );
 }

@@ -2,7 +2,15 @@ import { colors, fontSizes, radii, shadows, spacing } from '@/lib/theme';
 import { api } from '@311-security/backend/convex/_generated/api';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from 'convex/react';
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  DetailSheet,
+  formatDateTime,
+  humanize,
+  toneFor,
+  type DetailContent,
+} from '@/components/DetailSheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const LIST_ARGS = {
@@ -14,6 +22,7 @@ const safetyAlertsIcon = require('../../assets/safety_alerts_icon-removebg-previ
 export default function AlertsScreen() {
   const alerts = useQuery(api.safetyAlerts.active, LIST_ARGS);
   const insets = useSafeAreaInsets();
+  const [selected, setSelected] = useState<DetailContent | null>(null);
 
   if (alerts === undefined) {
     return (
@@ -48,7 +57,35 @@ export default function AlertsScreen() {
           </View>
         ) : (
           alerts.page.map((alert) => (
-            <View key={alert._id} style={screenStyles.alertCard}>
+            <Pressable
+              accessibilityRole="button"
+              key={alert._id}
+              onPress={() =>
+                setSelected({
+                  title: alert.title,
+                  subtitle: `Published ${formatDateTime(alert._creationTime)}`,
+                  icon: 'megaphone-outline',
+                  badges: [
+                    { label: humanize(alert.severity), tone: toneFor(alert.severity) },
+                    { label: humanize(alert.type), tone: 'info' },
+                  ],
+                  images: alert.imageUrls,
+                  descriptionLabel: 'Notice',
+                  description: alert.message,
+                  rows: [
+                    { label: 'Region', value: alert.region },
+                    { label: 'Town', value: alert.city },
+                    { label: 'Valid until', value: formatDateTime(alert.expiresAt) },
+                  ],
+                  location: {
+                    latitude: alert.latitude,
+                    longitude: alert.longitude,
+                    label: alert.locationDescription,
+                  },
+                })
+              }
+              style={({ pressed }) => [screenStyles.alertCard, pressed ? { opacity: 0.85 } : null]}
+            >
               <View style={screenStyles.alertTop}>
                 <View style={screenStyles.alertIcon}>
                   <Ionicons color={colors.warning} name="alert-circle" size={22} />
@@ -59,12 +96,14 @@ export default function AlertsScreen() {
                     {[alert.region, alert.city].filter(Boolean).join(', ') || 'Regional alert'}
                   </Text>
                 </View>
+                <Ionicons color={colors.textTertiary} name="chevron-forward" size={18} />
               </View>
-              <Text style={screenStyles.cardBody}>{alert.message}</Text>
-            </View>
+              <Text numberOfLines={3} style={screenStyles.cardBody}>{alert.message}</Text>
+            </Pressable>
           ))
         )}
       </View>
+      <DetailSheet content={selected} onClose={() => setSelected(null)} />
     </ScrollView>
   );
 }

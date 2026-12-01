@@ -6,6 +6,7 @@ import {
   adminRegionScope,
   assertAdminCanAccessRegion,
   requireAdmin,
+  getActiveUser,
   requireUser,
 } from "./auth";
 import { imageUrls } from "./crimeReports";
@@ -92,7 +93,10 @@ export const mine = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    const user = await requireUser(ctx);
+    const user = await getActiveUser(ctx);
+    if (user === null) {
+      return { page: [], isDone: true, continueCursor: "" };
+    }
     return await ctx.db
       .query("missingReports")
       .withIndex("by_userId", (q) => q.eq("userId", user._id))

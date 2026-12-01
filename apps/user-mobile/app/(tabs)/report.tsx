@@ -231,26 +231,31 @@ export default function ReportScreen() {
         });
       }
 
+      const resetForm = () => {
+        setStep(0);
+        setSelectedCategory(null);
+        setTitle('');
+        setDescription('');
+        setItemName('');
+        setItemCategory('Phone');
+        setSerialNumber('');
+        setBrandOrModel('');
+        setEvidenceImage(null);
+        setSeverity('medium');
+        setIsAnonymous(false);
+      };
       Alert.alert(
         'Report submitted',
-        'Your crime report has been submitted and sent to regional admins for review.',
+        'Your crime report has been submitted and sent to regional admins for review. You can follow its status in My reports.',
         [
           {
-            text: 'OK',
+            text: 'View my reports',
             onPress: () => {
-              setStep(0);
-              setSelectedCategory(null);
-              setTitle('');
-              setDescription('');
-              setItemName('');
-              setItemCategory('Phone');
-              setSerialNumber('');
-              setBrandOrModel('');
-              setEvidenceImage(null);
-              setSeverity('medium');
-              setIsAnonymous(false);
+              resetForm();
+              router.push('/(tabs)/my-reports');
             },
           },
+          { text: 'OK', onPress: resetForm },
         ],
       );
     } catch (error) {
@@ -286,7 +291,15 @@ export default function ReportScreen() {
         <View style={screenStyles.headerIconWrap}>
           <Image resizeMode="contain" source={reportCrimeIcon} style={screenStyles.headerIcon} />
         </View>
-        <Text style={screenStyles.headerTitle}>Report Crime</Text>
+        <Text style={[screenStyles.headerTitle, { flex: 1 }]}>Report Crime</Text>
+        <Pressable
+          accessibilityLabel="My reports"
+          onPress={() => router.push('/(tabs)/my-reports')}
+          style={screenStyles.myReportsBtn}
+        >
+          <Ionicons color={colors.primary} name="document-text-outline" size={16} />
+          <Text style={screenStyles.myReportsText}>My reports</Text>
+        </Pressable>
       </View>
 
       {/* ── Step indicator ── */}
@@ -716,6 +729,16 @@ const screenStyles = StyleSheet.create({
     width: 44,
   },
   headerTitle: { color: colors.textInverse, fontSize: fontSizes.xl, fontWeight: '900' },
+  myReportsBtn: {
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderRadius: radii.full,
+    flexDirection: 'row',
+    gap: 4,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 7,
+  },
+  myReportsText: { color: colors.primary, fontSize: fontSizes.sm, fontWeight: '700' },
   stepRow: {
     alignItems: 'flex-start',
     backgroundColor: '#EEF4FF',

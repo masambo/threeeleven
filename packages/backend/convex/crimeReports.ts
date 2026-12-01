@@ -8,6 +8,7 @@ import {
   assertAdminCanAccessRegion,
   assertOwns,
   requireAdmin,
+  getActiveUser,
   requireUser,
 } from "./auth";
 import { notifyAdmins, notifyUser } from "./notificationHelpers";
@@ -85,7 +86,10 @@ export const mine = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    const user = await requireUser(ctx);
+    const user = await getActiveUser(ctx);
+    if (user === null) {
+      return { page: [], isDone: true, continueCursor: "" };
+    }
     return await ctx.db
       .query("crimeReports")
       .withIndex("by_userId", (q) => q.eq("userId", user._id))

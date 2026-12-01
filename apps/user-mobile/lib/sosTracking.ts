@@ -15,6 +15,7 @@ import type { Id } from '@311-security/backend/convex/_generated/dataModel';
 import * as Location from 'expo-location';
 import * as SecureStore from './storage';
 import * as TaskManager from 'expo-task-manager';
+import { AppState } from 'react-native';
 import { getBackgroundConvex } from './backgroundConvex';
 import { hasBackgroundPermission } from './location';
 
@@ -134,6 +135,11 @@ export async function startSosTracking(
   try {
     if (await Location.hasStartedLocationUpdatesAsync(SOS_TASK)) {
       return 'background';
+    }
+    // Android 12+ kills the app if a location foreground service is started
+    // while the app is not visible; the caller retries when it is.
+    if (AppState.currentState !== 'active') {
+      return 'foreground';
     }
     await Location.startLocationUpdatesAsync(SOS_TASK, {
       accuracy: Location.Accuracy.Highest,

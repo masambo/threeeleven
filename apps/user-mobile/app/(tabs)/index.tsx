@@ -6,13 +6,11 @@ import {
   getKnownLocation,
   getLocationPermissionStatus,
   hasBackgroundPermission,
-  requestBackgroundPermission,
 } from '@/lib/location';
 import { colors, fontSizes, radii, shadows, spacing } from '@/lib/theme';
 import { api } from '@311-security/backend/convex/_generated/api';
 import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQuery } from 'convex/react';
-import { setAudioModeAsync, useAudioPlayer } from 'expo-audio';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -40,34 +38,12 @@ const emergencyNumbersIcon = require('../../assets/final_emergency_numbers-remov
 const serialCheckIcon = require('../../assets/final_serial_check-removebg-preview.webp');
 const wantedPersonsIcon = require('../../assets/final_wanted_persons-removebg-preview.webp');
 const missingPersonIcon = require('../../assets/missing person.png');
-const alarmSound = require('../../assets/alarmsound.m4a');
-
-/** Explains why we need "Always" access before the OS prompt appears. */
-function askForLiveTracking(): Promise<void> {
-  return new Promise((resolve) => {
-    Alert.alert(
-      'Keep sharing if your screen locks?',
-      'Allow location "Always" so responders can keep following your live location while your phone is in your pocket. It is only used during an active SOS and for danger-zone warnings.',
-      [
-        { text: 'Not now', style: 'cancel', onPress: () => resolve() },
-        {
-          text: 'Allow',
-          onPress: () => {
-            void requestBackgroundPermission().finally(resolve);
-          },
-        },
-      ],
-      { cancelable: false },
-    );
-  });
-}
 
 export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const triggerAlert = useMutation(api.emergencyAlerts.trigger);
   const updateAlertLocation = useMutation(api.emergencyAlerts.updateLocation);
-  const alarmPlayer = useAudioPlayer(alarmSound);
 
   const profile = useQuery(api.users.current);
   const alerts = useQuery(api.safetyAlerts.active, PAGINATION);
@@ -93,16 +69,8 @@ export default function HomeScreen() {
       return;
     }
 
-    alarmPlayer.loop = true;
-    alarmPlayer.volume = 1;
-    void setAudioModeAsync({
-      playsInSilentMode: true,
-      shouldPlayInBackground: false,
-    });
-    void alarmPlayer.seekTo(0).then(() => {
-      alarmPlayer.play();
-    });
-
+    // No alarm sound: a loud siren can put the person in more danger, and
+    // the audio player was a crash risk on some Android phones.
     const flashLoop = Animated.loop(
       Animated.sequence([
         Animated.timing(alarmFlash, {
@@ -138,16 +106,22 @@ export default function HomeScreen() {
 
     flashLoop.start();
     pulseLoop.start();
-    Vibration.vibrate([0, 260, 120, 260, 120, 420], false);
+    try {
+      Vibration.vibrate([0, 260, 120, 260], false);
+    } catch {
+      // Vibration is a nice-to-have; never let it stop the alert.
+    }
 
     return () => {
       flashLoop.stop();
       pulseLoop.stop();
-      alarmPlayer.pause();
-      void alarmPlayer.seekTo(0);
-      Vibration.cancel();
+      try {
+        Vibration.cancel();
+      } catch {
+        // ignore
+      }
     };
-  }, [alarmActive, alarmFlash, alarmPlayer, alarmPulse]);
+  }, [alarmActive, alarmFlash, alarmPulse]);
 
   useEffect(() => {
     let isMounted = true;
@@ -225,35 +199,46 @@ export default function HomeScreen() {
     setIsPanicSending(true);
     setAlarmActive(true);
     try {
-      // Highest GPS accuracy for the first fix; SosTracker then streams
-      // live updates for as long as the alert stays active.
-      const currentLocation = await getCurrentLocation({ precise: true });
+      // Send the alert first with whatever position the phone already has,
+      // so responders are notified even if GPS is slow or fails.
+      const knownLocation = await getKnownLocation().catch(() => null);
       const alertId = await triggerAlert({
         type: 'panic',
         description: 'Panic button triggered from the mobile home screen.',
-        locationDescription: currentLocation
-          ? formatCurrentLocation(currentLocation, locationDisplay)
-          : 'Location permission not granted',
-        latitude: currentLocation?.latitude,
-        longitude: currentLocation?.longitude,
-        accuracy: currentLocation?.accuracy,
+        locationDescription: knownLocation
+          ? formatCurrentLocation(knownLocation, locationDisplay)
+          : 'Locating...',
+        latitude: knownLocation?.latitude,
+        longitude: knownLocation?.longitude,
+        accuracy: knownLocation?.accuracy,
       });
 
-      if (currentLocation !== null && !(await hasBackgroundPermission())) {
-        await askForLiveTracking();
-      }
-
-      if (currentLocation !== null) {
+      // Then the precise fix (asks for location permission if needed).
+      // SosTracker streams live updates for as long as the alert is active.
+      const preciseLocation = await getCurrentLocation({ precise: true }).catch(() => null);
+      if (preciseLocation !== null) {
+        await updateAlertLocation({
+          alertId,
+          latitude: preciseLocation.latitude,
+          longitude: preciseLocation.longitude,
+          locationDescription: formatCurrentLocation(preciseLocation, locationDisplay),
+        }).catch(() => undefined);
         setTimeout(() => {
           void refreshPanicLocation(alertId);
         }, 8000);
       }
 
+      const hasLocation = preciseLocation !== null || knownLocation !== null;
+      const background = hasLocation ? await hasBackgroundPermission().catch(() => false) : false;
+      // Don't send the user to system Settings mid-emergency (on Android the
+      // "Always" request leaves the app); point them to it afterwards instead.
       Alert.alert(
         'Panic alert sent',
-        currentLocation
-          ? 'Responders can see your live location until the alert is closed.'
-          : 'The alert was sent without GPS coordinates.',
+        !hasLocation
+          ? 'The alert was sent without GPS coordinates. Turn on location so responders can find you.'
+          : background
+            ? 'Responders can see your live location until the alert is closed.'
+            : 'Responders can see your live location while this app is open. To keep sharing with the screen locked, allow location "All the time" in Profile > Location Settings.',
       );
     } catch (error) {
       Alert.alert('Panic alert failed', error instanceof Error ? error.message : 'Please try again.');

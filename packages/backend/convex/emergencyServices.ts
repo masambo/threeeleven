@@ -1,6 +1,10 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { requireAdmin } from "./auth";
+import { adminRegionScope, requireAdmin } from "./auth";
+import { canonicalRegion } from "./regions";
+
+// The directory is small; this bound only guards against runaway growth.
+const MAX_SERVICES = 200;
 
 const serviceType = v.union(
   v.literal("police"),
@@ -84,13 +88,13 @@ export const active = query({
             .withIndex("by_region_and_isActive", (q) =>
               q.eq("region", args.region).eq("isActive", true),
             )
-            .collect()
+            .take(MAX_SERVICES)
         : await ctx.db
             .query("emergencyServices")
             .withIndex("by_isActive_and_priority", (q) =>
               q.eq("isActive", true),
             )
-            .collect();
+            .take(MAX_SERVICES);
 
     const serviceKeys = new Set(services.map(serviceKey));
     const mergedServices = [
@@ -116,14 +120,27 @@ export const upsert = mutation({
     notes: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
+    const admin = await requireAdmin(ctx);
+    // Regional admins manage only their own region's numbers; national
+    // numbers (shown to everyone) are for super admins.
+    const scope = adminRegionScope(admin);
+    if (scope !== undefined && args.serviceId !== undefined) {
+      const existing = await ctx.db.get(args.serviceId);
+      if (existing === null) {
+        throw new Error("Emergency service not found");
+      }
+      if (existing.isNational || existing.region !== scope) {
+        throw new Error("This number belongs to another region or is national");
+      }
+    }
+    const region = scope ?? (await canonicalRegion(ctx, args.region));
     const data = {
       name: args.name,
       type: args.type,
       phoneNumber: args.phoneNumber,
-      region: args.region,
+      region,
       city: args.city,
-      isNational: args.isNational ?? true,
+      isNational: scope !== undefined ? false : (args.isNational ?? region === undefined),
       isActive: args.isActive ?? true,
       priority: args.priority ?? 50,
       notes: args.notes,

@@ -58,6 +58,9 @@ export default function EmergencyPage() {
   const emergencyServices = useQuery(api.emergencyServices.active, {});
   const emergencyTrails = useQuery(api.emergencyAlerts.trailsForAdmin, {});
   const regions = useQuery(api.regions.list);
+  const profile = useQuery(api.users.current);
+  // Regional admins can only add numbers for their own region.
+  const lockedRegion = profile?.role === "admin" ? profile.region : undefined;
   const emergencyAlerts = pageItems(emergencyAlertsResult);
   const regionItems = regions ?? [];
   const metrics = emergencyMetrics(emergencyAlerts);
@@ -79,12 +82,12 @@ export default function EmergencyPage() {
       await upsertService({
         city: city.trim() || undefined,
         isActive: true,
-        isNational: region.trim().length === 0,
+        isNational: lockedRegion === undefined && region.trim().length === 0,
         name: serviceName.trim(),
         notes: notes.trim() || undefined,
         phoneNumber: phoneNumber.trim(),
         priority: 10,
-        region: region.trim() || undefined,
+        region: lockedRegion ?? (region.trim() || undefined),
         type: serviceType,
       });
       setServiceName("");
@@ -235,10 +238,12 @@ export default function EmergencyPage() {
                 value={city}
               />
               <input
-                className="min-h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-900 outline-none transition focus:border-blue-500 focus:bg-white"
+                aria-label="Region"
+                className="min-h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-900 outline-none transition focus:border-blue-500 focus:bg-white read-only:text-slate-500"
                 onChange={(event) => setRegion(event.target.value)}
-                placeholder="Region"
-                value={region}
+                placeholder="Region (blank = national)"
+                readOnly={lockedRegion !== undefined}
+                value={lockedRegion ?? region}
               />
             </div>
             <textarea

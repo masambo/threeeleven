@@ -66,7 +66,7 @@ npx eas build --profile development --platform android
 See `.env.example` at the repo root. Required variables per app:
 
 - **`packages/backend`** — `CONVEX_DEPLOYMENT`, `CONVEX_URL`, `CONVEX_SITE_URL`
-- **Convex deployment env** (set with `npx convex env set`, read by Convex functions) — `CLERK_JWT_ISSUER_DOMAIN`, `SUPER_ADMIN_BOOTSTRAP_EMAILS` (comma-separated; only these verified emails can become super admin by signing in — if unset, nobody can)
+- **Convex deployment env** (set with `npx convex env set`, read by Convex functions) — `CLERK_JWT_ISSUER_DOMAIN`, `SUPER_ADMIN_BOOTSTRAP_EMAILS` (comma-separated; only these verified emails can become super admin by signing in — if unset, nobody can); `ALLOW_DEMO_AUTH` (`true` only on a local/dev deployment, to run the apps without Clerk as a shared demo user — leave unset in production)
 - **`apps/admin-web` & `apps/super-admin-web`** — `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`
 - **`apps/user-mobile`** — `EXPO_PUBLIC_CONVEX_URL`, `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY`
 

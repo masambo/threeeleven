@@ -83,7 +83,7 @@ export const searchBySerial = query({
       .withIndex("by_normalizedSerialNumber", (q) =>
         q.eq("normalizedSerialNumber", normalizedSerialNumber),
       )
-      .collect();
+      .take(20);
   },
 });
 

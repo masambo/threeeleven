@@ -5,6 +5,15 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 type Ctx = QueryCtx | MutationCtx;
 export type Role = Doc<"users">["role"];
 
+/**
+ * Demo mode lets the apps run without Clerk (local development). It is OFF
+ * unless the Convex deployment sets ALLOW_DEMO_AUTH=true — never enable it in
+ * production, or anyone with the deployment URL can act as the demo user.
+ */
+function demoAuthEnabled(): boolean {
+  return process.env.ALLOW_DEMO_AUTH === "true";
+}
+
 const demoIdentity = {
   tokenIdentifier: "demo:user-mobile",
   subject: "demo-user-mobile",
@@ -16,13 +25,20 @@ const demoIdentity = {
 export async function requireIdentity(ctx: Ctx): Promise<UserIdentity> {
   const identity = await ctx.auth.getUserIdentity();
   if (identity === null) {
-    return demoIdentity;
+    if (demoAuthEnabled()) {
+      return demoIdentity;
+    }
+    throw new Error("Not authenticated");
   }
   return identity;
 }
 
 export async function getCurrentUser(ctx: Ctx): Promise<Doc<"users"> | null> {
-  const identity = (await ctx.auth.getUserIdentity()) ?? demoIdentity;
+  const identity =
+    (await ctx.auth.getUserIdentity()) ?? (demoAuthEnabled() ? demoIdentity : null);
+  if (identity === null) {
+    return null;
+  }
 
   return await ctx.db
     .query("users")

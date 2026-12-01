@@ -127,7 +127,7 @@ export function crimeReportRows(reports: Array<AdminCrimeReport>): DataTableRow[
     action: actionForStatus(report.status),
     cells: [
       shortId("CR", report._id),
-      report.crimeType,
+      formatLabel(report.crimeType),
       placeFromParts(report.city, report.region),
       formatLabel(report.status),
       formatLabel(report.severity),
@@ -438,10 +438,11 @@ export function mapMarkers({
     }
   };
 
-  crimeReports.forEach((report) => add(report.city || report.region));
-  dangerZones.forEach((zone) => add(zone.city || zone.region));
-  emergencyAlerts.forEach((alert) => add(alert.locationDescription));
-  safetyAlerts.forEach((alert) => add(alert.city || alert.region));
+  // Region bubbles show how much is happening in each region.
+  crimeReports.forEach((report) => add(report.region));
+  dangerZones.forEach((zone) => add(zone.region));
+  emergencyAlerts.forEach((alert) => add(alert.region));
+  safetyAlerts.forEach((alert) => add(alert.region));
 
   const regionMarkers: MapMarker[] = regions
     .filter(hasRegionCoordinates)

@@ -127,7 +127,7 @@ export function crimeReportRows(reports: Array<AdminCrimeReport>): DataTableRow[
     action: actionForStatus(report.status),
     cells: [
       shortId("CR", report._id),
-      report.crimeType,
+      formatLabel(report.crimeType),
       placeFromParts(report.city, report.region),
       formatLabel(report.status),
       formatLabel(report.severity),

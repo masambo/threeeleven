@@ -51,7 +51,11 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
-        <MetricCard label="Regions monitored" tone="brand" value={String(regionItems.length)} />
+        <MetricCard
+          label="Registered users"
+          tone="brand"
+          value={userCounts ? String(userCounts.total) : "…"}
+        />
         <MetricCard
           label="Admins"
           tone="safety"
@@ -63,9 +67,9 @@ export default function DashboardPage() {
           value={userCounts ? String(userCounts.admins) : "…"}
         />
         <MetricCard
-          label="Open escalations"
-          tone="emergency"
-          value={String(emergencyAlerts.length)}
+          label="Awaiting verification"
+          tone="warning"
+          value={userCounts ? String(userCounts.unverified) : "…"}
         />
       </div>
     </div>

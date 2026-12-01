@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 import { useMemo } from "react";
 import { BarChart, DonutChart } from "@/components/operations/charts";
-import { ConnectionStatus } from "@/components/operations/connection-status";
 import { MapPanel } from "@/components/operations/map-panel";
 import { StatCard } from "@/components/operations/stat-card";
 import {
@@ -177,15 +176,15 @@ export default function DashboardPage() {
           </p>
         </div>
 
-        <ConnectionStatus />
       </header>
 
       {/* ── Stat cards row ── */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           accent={COLORS.primary}
           icon={ShieldAlert}
           label="Active Emergencies"
+          riseIsBad
           sparkline={trends?.emergencies}
           trend={{
             direction: trendDirection(trends?.emergencies),
@@ -200,6 +199,7 @@ export default function DashboardPage() {
           accent={COLORS.primary}
           icon={ClipboardList}
           label="Pending Reports"
+          riseIsBad
           sparkline={trends?.reports}
           trend={{
             direction: trendDirection(trends?.reports),

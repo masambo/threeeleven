@@ -89,7 +89,7 @@ export function MapPanel({
           selectedMarkerId={selectedMarker?.id ?? selectedMarker?.label}
         />
 
-        <div className="absolute left-4 top-4 z-[500] flex max-w-[calc(100%-2rem)] flex-wrap gap-2">
+        <div className="absolute left-14 top-3 z-[500] flex max-w-[calc(100%-4.5rem)] flex-wrap gap-2">
           {layerOrder.map((layer) => {
           const Icon = layerConfig[layer].icon;
           const isActive = activeLayers.has(layer);

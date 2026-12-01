@@ -73,8 +73,9 @@
     ],
     "extra": {
       "eas": {
-        "projectId": "225baaaf-f145-489f-a6fa-01e08bf3440e"
+        "projectId": "ad16f10a-dcbb-47b6-962b-2a3ca92a4bd9"
       }
-    }
+    },
+    "owner": "bosco26"
   }
 }

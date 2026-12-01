@@ -6,6 +6,13 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  DetailSheet,
+  formatDateTime,
+  humanize,
+  toneFor,
+  type DetailContent,
+} from '@/components/DetailSheet';
 
 const LIST_ARGS = {
   paginationOpts: { cursor: null, numItems: 10 },
@@ -31,6 +38,7 @@ export default function StolenScreen() {
   const [description, setDescription] = useState('');
   const [lastSeenLocation, setLastSeenLocation] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [selected, setSelected] = useState<DetailContent | null>(null);
 
   useEffect(() => {
     if (typeof params.scannedSerial === 'string' && params.scannedSerial.trim().length > 0) {
@@ -135,13 +143,19 @@ export default function StolenScreen() {
         </View>
 
         {matches.map((item) => (
-          <View key={item._id} style={screenStyles.matchCard}>
+          <Pressable
+            accessibilityRole="button"
+            key={item._id}
+            onPress={() => setSelected(stolenItemDetail(item, 'match'))}
+            style={({ pressed }) => [screenStyles.matchCard, pressed ? { opacity: 0.85 } : null]}
+          >
             <Text style={screenStyles.cardTitle}>{item.itemName}</Text>
             <Text style={screenStyles.cardMeta}>
               {item.itemCategory} | {item.serialNumber}
             </Text>
-            <Text style={screenStyles.cardBody}>{item.description}</Text>
-          </View>
+            <Text numberOfLines={3} style={screenStyles.cardBody}>{item.description}</Text>
+            <Text style={screenStyles.moreLink}>View details ›</Text>
+          </Pressable>
         ))}
       </View>
 
@@ -173,17 +187,73 @@ export default function StolenScreen() {
           <Text style={screenStyles.mutedText}>No stolen items posted yet.</Text>
         ) : (
           (myItems?.page ?? []).map((item) => (
-            <View key={item._id} style={screenStyles.smallCard}>
-              <Text style={screenStyles.cardTitle}>{item.itemName}</Text>
-              <Text style={screenStyles.cardMeta}>
-                {item.serialNumber} | {item.status}
-              </Text>
-            </View>
+            <Pressable
+              accessibilityRole="button"
+              key={item._id}
+              onPress={() => setSelected(stolenItemDetail(item, 'mine'))}
+              style={({ pressed }) => [screenStyles.smallCard, pressed ? { opacity: 0.85 } : null]}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={screenStyles.cardTitle}>{item.itemName}</Text>
+                  <Text style={screenStyles.cardMeta}>
+                    {item.serialNumber} | {humanize(item.status)}
+                  </Text>
+                </View>
+                <Ionicons color={colors.textTertiary} name="chevron-forward" size={18} />
+              </View>
+            </Pressable>
           ))
         )}
       </View>
+      <DetailSheet content={selected} onClose={() => setSelected(null)} />
     </ScrollView>
   );
+}
+
+type StolenItemLike = {
+  itemName: string;
+  itemCategory: string;
+  serialNumber: string;
+  description: string;
+  status?: string;
+  brand?: string;
+  model?: string;
+  color?: string;
+  lastSeenLocation?: string;
+  contactPhone?: string;
+  createdAt?: number;
+};
+
+function stolenItemDetail(item: StolenItemLike, source: 'match' | 'mine'): DetailContent {
+  return {
+    title: item.itemName,
+    subtitle: `${item.itemCategory} · ${item.serialNumber}`,
+    icon: 'phone-portrait-outline',
+    badges: [
+      ...(item.status ? [{ label: humanize(item.status), tone: toneFor(item.status) }] : []),
+      ...(source === 'match' ? [{ label: 'Reported stolen', tone: 'danger' as const }] : []),
+    ],
+    descriptionLabel: 'Description',
+    description: item.description,
+    rows: [
+      { label: 'Serial / IMEI', value: item.serialNumber },
+      { label: 'Category', value: item.itemCategory },
+      { label: 'Brand', value: item.brand },
+      { label: 'Model', value: item.model },
+      { label: 'Colour', value: item.color },
+      { label: 'Last seen', value: item.lastSeenLocation },
+      { label: 'Reported', value: formatDateTime(item.createdAt) },
+      { label: 'Contact', value: item.contactPhone, kind: 'phone' },
+    ],
+    note:
+      source === 'match'
+        ? {
+            label: 'Before you buy',
+            text: 'This serial number is on the stolen register. Do not buy it; report the seller to the police on 10111.',
+          }
+        : undefined,
+  };
 }
 
 type InputProps = {
@@ -396,6 +466,12 @@ const screenStyles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: fontSizes.sm,
     lineHeight: 19,
+    marginTop: spacing.sm,
+  },
+  moreLink: {
+    color: colors.primary,
+    fontSize: fontSizes.sm,
+    fontWeight: '700',
     marginTop: spacing.sm,
   },
   mutedText: {

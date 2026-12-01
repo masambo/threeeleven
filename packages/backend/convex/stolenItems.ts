@@ -1,7 +1,7 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { requireAdmin, requireUser } from "./auth";
+import { requireAdmin, getActiveUser, requireUser } from "./auth";
 import { notifyAdmins } from "./notificationHelpers";
 
 const status = v.union(
@@ -83,7 +83,7 @@ export const searchBySerial = query({
       .withIndex("by_normalizedSerialNumber", (q) =>
         q.eq("normalizedSerialNumber", normalizedSerialNumber),
       )
-      .collect();
+      .take(20);
   },
 });
 
@@ -92,7 +92,10 @@ export const mine = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    const user = await requireUser(ctx);
+    const user = await getActiveUser(ctx);
+    if (user === null) {
+      return { page: [], isDone: true, continueCursor: "" };
+    }
     return await ctx.db
       .query("stolenItems")
       .withIndex("by_userId", (q) => q.eq("userId", user._id))

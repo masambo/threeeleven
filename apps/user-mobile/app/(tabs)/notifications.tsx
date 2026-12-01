@@ -1,8 +1,15 @@
 import { colors, fontSizes, radii, shadows, spacing } from '@/lib/theme';
 import { api } from '@311-security/backend/convex/_generated/api';
 import { Ionicons } from '@expo/vector-icons';
-import { useQuery } from 'convex/react';
-import { SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useMutation, useQuery } from 'convex/react';
+import { useState } from 'react';
+import { Linking, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  DetailSheet,
+  formatDateTime,
+  humanize,
+  type DetailContent,
+} from '@/components/DetailSheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const PAGINATION = { paginationOpts: { cursor: null, numItems: 30 } } as const;
@@ -23,6 +30,9 @@ function getNotifMeta(type: string): NotifMeta {
       return { icon: 'shield-checkmark-outline', iconColor: colors.primary, iconBg: colors.primaryLight };
     case 'missing_update':
       return { icon: 'person-outline', iconColor: '#8B5CF6', iconBg: '#EDE9FE' };
+    case 'danger_zone_nearby':
+    case 'crime_nearby':
+      return { icon: 'location-outline', iconColor: colors.danger, iconBg: colors.dangerBg };
     case 'system':
     default:
       return { icon: 'information-circle-outline', iconColor: colors.info, iconBg: colors.infoBg };
@@ -49,6 +59,23 @@ export default function NotificationsScreen() {
   const items = notificationsResult?.page ?? [];
 
   const unreadCount = items.filter((n) => !n.isRead).length;
+  const markRead = useMutation(api.notifications.markRead);
+  const markAllRead = useMutation(api.notifications.markAllRead);
+  const [selected, setSelected] = useState<DetailContent | null>(null);
+
+  const openNotification = (item: (typeof items)[number]) => {
+    if (!item.isRead) {
+      void markRead({ notificationId: item._id }).catch(() => undefined);
+    }
+    setSelected({
+      title: item.title,
+      subtitle: formatDateTime(item._creationTime),
+      icon: getNotifMeta(item.type ?? 'system').icon,
+      badges: [{ label: humanize(item.type), tone: 'info' }],
+      descriptionLabel: 'Message',
+      description: item.message,
+    });
+  };
 
   return (
     <SafeAreaView style={notifStyles.safe}>
@@ -56,8 +83,22 @@ export default function NotificationsScreen() {
       <View style={[notifStyles.header, { paddingTop: insets.top + spacing.md }]}>
         <Text style={notifStyles.headerTitle}>Notifications</Text>
         <View style={notifStyles.headerActions}>
-          <Ionicons color={colors.textInverse} name="settings-outline" size={22} />
-          <Ionicons color={colors.textInverse} name="ellipsis-vertical" size={22} />
+          {unreadCount > 0 ? (
+            <Pressable
+              accessibilityLabel="Mark all as read"
+              hitSlop={8}
+              onPress={() => void markAllRead({}).catch(() => undefined)}
+            >
+              <Text style={notifStyles.markAll}>Mark all read</Text>
+            </Pressable>
+          ) : null}
+          <Pressable
+            accessibilityLabel="Notification settings"
+            hitSlop={8}
+            onPress={() => void Linking.openSettings()}
+          >
+            <Ionicons color={colors.textInverse} name="settings-outline" size={22} />
+          </Pressable>
         </View>
       </View>
 
@@ -89,7 +130,11 @@ export default function NotificationsScreen() {
 
             return (
               <View key={item._id}>
-                <View style={notifStyles.item}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => openNotification(item)}
+                  style={({ pressed }) => [notifStyles.item, pressed ? { opacity: 0.7 } : null]}
+                >
                   <View style={[notifStyles.iconWrap, { backgroundColor: meta.iconBg }]}>
                     <Ionicons color={meta.iconColor} name={meta.icon} size={20} />
                   </View>
@@ -108,13 +153,14 @@ export default function NotificationsScreen() {
                       {formatRelativeTime(item._creationTime ?? Date.now())}
                     </Text>
                   </View>
-                </View>
+                </Pressable>
                 {!isLast && <View style={notifStyles.divider} />}
               </View>
             );
           })
         )}
       </ScrollView>
+      <DetailSheet content={selected} onClose={() => setSelected(null)} />
     </SafeAreaView>
   );
 }
@@ -133,6 +179,7 @@ const notifStyles = StyleSheet.create({
   },
   headerTitle: { color: colors.textInverse, fontSize: fontSizes.lg, fontWeight: '700' },
   headerActions: { alignItems: 'center', flexDirection: 'row', gap: spacing.base },
+  markAll: { color: colors.textInverse, fontSize: fontSizes.sm, fontWeight: '700' },
 
   unreadBanner: {
     alignItems: 'center',

@@ -97,6 +97,7 @@ export default function WantedPersonsPage() {
           emptyMessage="No active wanted notices"
           isLoading={result === undefined}
           onAction={handleAction}
+          statusColumns={[4]}
           rows={people.map((person) => ({
             action: "Deactivate",
             cells: [

@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { requireAdmin, requireUser } from "./auth";
+import { cellKey, isValidLatLng } from "./geo";
 
 export const upsertMine = mutation({
   args: {
@@ -11,11 +12,15 @@ export const upsertMine = mutation({
   },
   handler: async (ctx, args) => {
     const user = await requireUser(ctx);
+    if (!isValidLatLng(args)) {
+      throw new Error("Invalid coordinates");
+    }
     const existing = await ctx.db
       .query("userLocations")
       .withIndex("by_userId", (q) => q.eq("userId", user._id))
       .unique();
     const now = Date.now();
+    const cell = cellKey(args);
 
     if (existing !== null) {
       await ctx.db.patch(existing._id, {
@@ -23,6 +28,7 @@ export const upsertMine = mutation({
         longitude: args.longitude,
         accuracy: args.accuracy,
         source: args.source,
+        cell,
         updatedAt: now,
       });
       return existing._id;
@@ -34,8 +40,25 @@ export const upsertMine = mutation({
       longitude: args.longitude,
       accuracy: args.accuracy,
       source: args.source,
+      cell,
       updatedAt: now,
     });
+  },
+});
+
+/** Stop sharing: removes the user's last known location. */
+export const clearMine = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const user = await requireUser(ctx);
+    const existing = await ctx.db
+      .query("userLocations")
+      .withIndex("by_userId", (q) => q.eq("userId", user._id))
+      .unique();
+    if (existing !== null) {
+      await ctx.db.delete(existing._id);
+    }
+    return null;
   },
 });
 

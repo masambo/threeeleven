@@ -1,6 +1,10 @@
 import { v } from "convex/values";
+import type { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
+import { paginationOptsValidator } from "convex/server";
+import { canonicalRegion } from "./regions";
 import {
+  adminRegionScope,
   clerkUserIdFromIdentity,
   getCurrentUser,
   requireAdmin,
@@ -54,19 +58,32 @@ export const syncProfile = mutation({
     const fullName = args.fullName ?? identity.name ?? email;
 
     if (existing !== null) {
-      await ctx.db.patch(existing._id, {
-        email,
-        fullName,
-        phoneNumber: args.phoneNumber ?? existing.phoneNumber,
-        region: args.region ?? existing.region,
-        idNumber: args.idNumber ?? existing.idNumber,
-        idType: args.idType ?? existing.idType,
-        profileImageId: args.profileImageId ?? existing.profileImageId,
-        profileImageUrl: args.profileImageUrl ?? existing.profileImageUrl,
-        appType: args.appType,
+      // Only overwrite fields the caller actually sent: patching a field with
+      // `undefined` deletes it, and the apps call this with just `appType` on
+      // every sign-in.
+      const patch: Partial<Doc<"users">> = {
+        email: email || existing.email,
+        fullName: args.fullName ?? identity.name ?? existing.fullName,
         lastLoginAt: now,
         updatedAt: now,
-      });
+      };
+      if (args.phoneNumber !== undefined) patch.phoneNumber = args.phoneNumber;
+      if (args.idNumber !== undefined) patch.idNumber = args.idNumber;
+      if (args.idType !== undefined) patch.idType = args.idType;
+      if (args.profileImageId !== undefined) {
+        patch.profileImageId = args.profileImageId;
+      }
+      if (args.profileImageUrl !== undefined) {
+        patch.profileImageUrl = args.profileImageUrl;
+      }
+      if (args.appType !== undefined) patch.appType = args.appType;
+      // An admin's region defines what data they can see and act on, so only
+      // a super admin may change it (via `updateRole`).
+      if (args.region !== undefined && existing.role === "user") {
+        patch.region = await canonicalRegion(ctx, args.region);
+      }
+
+      await ctx.db.patch(existing._id, patch);
       return await ctx.db.get(existing._id);
     }
 
@@ -76,7 +93,7 @@ export const syncProfile = mutation({
       email,
       fullName,
       phoneNumber: args.phoneNumber,
-      region: args.region,
+      region: await canonicalRegion(ctx, args.region),
       idNumber: args.idNumber,
       idType: args.idType,
       isVerified: false,
@@ -93,21 +110,49 @@ export const syncProfile = mutation({
   },
 });
 
+/** Emails allowed to self-promote, from the Convex env var (comma-separated). */
+function bootstrapEmails(): Set<string> {
+  const raw: string = process.env.SUPER_ADMIN_BOOTSTRAP_EMAILS ?? "";
+  return new Set(
+    raw
+      .split(",")
+      .map((email: string) => email.trim().toLowerCase())
+      .filter((email: string) => email.length > 0),
+  );
+}
+
+/**
+ * Promotes the signed-in user to super admin only if their verified email
+ * is listed in SUPER_ADMIN_BOOTSTRAP_EMAILS (set with `npx convex env set`).
+ * Without the list nobody can self-promote, so signing in first after a
+ * fresh deploy no longer grants control of the platform.
+ */
 export const bootstrapFirstSuperAdmin = mutation({
   args: {},
   handler: async (ctx) => {
+    const identity = await requireIdentity(ctx);
     const user = await requireUser(ctx);
-    const existingSuperAdmin = await ctx.db
-      .query("users")
-      .withIndex("by_role", (q) => q.eq("role", "super_admin"))
-      .take(1);
+    if (user.role === "super_admin") {
+      return user;
+    }
 
-    if (existingSuperAdmin.length > 0 && user.role !== "super_admin") {
+    const allowed = bootstrapEmails();
+    if (allowed.size === 0) {
+      throw new Error(
+        "Super-admin bootstrap is disabled: set SUPER_ADMIN_BOOTSTRAP_EMAILS on the Convex deployment",
+      );
+    }
+    const email = (identity.email ?? "").trim().toLowerCase();
+    if (email.length === 0 || !allowed.has(email)) {
       throw new Error("Unauthorized");
+    }
+    if (identity.emailVerified === false) {
+      throw new Error("Verify your email address before claiming super-admin access");
     }
 
     await ctx.db.patch(user._id, {
       role: "super_admin",
+      isActive: true,
       isVerified: true,
       updatedAt: Date.now(),
     });
@@ -191,17 +236,135 @@ export const updateRole = mutation({
   args: {
     userId: v.id("users"),
     role,
+    region: v.optional(v.string()),
     isActive: v.optional(v.boolean()),
     isVerified: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    await requireSuperAdmin(ctx);
-    await ctx.db.patch(args.userId, {
+    const superAdmin = await requireSuperAdmin(ctx);
+    const target = await ctx.db.get(args.userId);
+    if (target === null) {
+      throw new Error("User not found");
+    }
+    if (
+      target._id === superAdmin._id &&
+      (args.role !== "super_admin" || args.isActive === false)
+    ) {
+      throw new Error("You cannot demote or deactivate your own account");
+    }
+
+    // Only patch fields that were provided: `isActive` is required by the
+    // schema, so patching it with `undefined` would fail validation.
+    const patch: Partial<Doc<"users">> = {
       role: args.role,
-      isActive: args.isActive,
-      isVerified: args.isVerified,
       updatedAt: Date.now(),
-    });
+    };
+    if (args.region !== undefined) {
+      patch.region = await canonicalRegion(ctx, args.region);
+    }
+    if (args.isActive !== undefined) patch.isActive = args.isActive;
+    // A regional admin with no region can't see or do anything.
+    if (args.role === "admin" && (patch.region ?? target.region) === undefined) {
+      throw new Error("Choose a region before promoting this user to admin");
+    }
+    if (args.isVerified !== undefined) patch.isVerified = args.isVerified;
+
+    await ctx.db.patch(args.userId, patch);
     return await ctx.db.get(args.userId);
+  },
+});
+
+/**
+ * Paginated user directory with optional name search. Regional admins only
+ * ever see users in their own region.
+ */
+export const list = query({
+  args: {
+    paginationOpts: paginationOptsValidator,
+    search: v.optional(v.string()),
+    role: v.optional(role),
+    includeInactive: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const admin = await requireAdmin(ctx);
+    const region = adminRegionScope(admin);
+    const userRole = args.role;
+    const search = args.search?.trim();
+
+    if (search) {
+      return await ctx.db
+        .query("users")
+        .withSearchIndex("search_fullName", (q) => {
+          let filtered = q.search("fullName", search);
+          if (region !== undefined) filtered = filtered.eq("region", region);
+          if (userRole !== undefined) filtered = filtered.eq("role", userRole);
+          if (args.includeInactive !== true) {
+            filtered = filtered.eq("isActive", true);
+          }
+          return filtered;
+        })
+        .paginate(args.paginationOpts);
+    }
+
+    if (region !== undefined) {
+      return await ctx.db
+        .query("users")
+        .withIndex("by_region_and_role", (q) =>
+          userRole !== undefined
+            ? q.eq("region", region).eq("role", userRole)
+            : q.eq("region", region),
+        )
+        .order("desc")
+        .paginate(args.paginationOpts);
+    }
+    if (userRole !== undefined) {
+      return await ctx.db
+        .query("users")
+        .withIndex("by_role", (q) => q.eq("role", userRole))
+        .order("desc")
+        .paginate(args.paginationOpts);
+    }
+    if (args.includeInactive === true) {
+      return await ctx.db
+        .query("users")
+        .order("desc")
+        .paginate(args.paginationOpts);
+    }
+    return await ctx.db
+      .query("users")
+      .withIndex("by_isActive", (q) => q.eq("isActive", true))
+      .order("desc")
+      .paginate(args.paginationOpts);
+  },
+});
+
+const COUNT_CAP = 1000;
+
+/** Headline user numbers for the admin's scope (capped at 1000 each). */
+export const counts = query({
+  args: {},
+  handler: async (ctx) => {
+    const admin = await requireAdmin(ctx);
+    const region = adminRegionScope(admin);
+    const users =
+      region !== undefined
+        ? await ctx.db
+            .query("users")
+            .withIndex("by_region_and_role", (q) => q.eq("region", region))
+            .take(COUNT_CAP)
+        : await ctx.db.query("users").take(COUNT_CAP);
+    return {
+      total: users.length,
+      admins: users.filter(
+        (user) => user.role === "admin" || user.role === "super_admin",
+      ).length,
+      unverified: users.filter((user) => user.isActive && !user.isVerified)
+        .length,
+      inactive: users.filter((user) => !user.isActive).length,
+      withoutRegion: users.filter(
+        (user) => user.role === "admin" && user.region === undefined,
+      ).length,
+      capped: users.length === COUNT_CAP,
+    };
   },
 });

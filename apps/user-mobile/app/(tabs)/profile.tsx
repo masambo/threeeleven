@@ -1,12 +1,17 @@
+import { useLocationContext } from '@/components/LocationProvider';
+import { hasBackgroundPermission, requestBackgroundPermission } from '@/lib/location';
+import { requestNotificationPermission } from '@/lib/notifications';
+import Constants from 'expo-constants';
 import { colors, fontSizes, radii, shadows, spacing } from '@/lib/theme';
 import { api } from '@311-security/backend/convex/_generated/api';
 import { useAuth } from '@clerk/expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert,
+  Linking,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -60,11 +65,105 @@ function ProfileContent({ onSignOut }: { onSignOut: () => void }) {
   const contacts = useQuery(api.emergencyContacts.listMine, {});
   const upsertContact = useMutation(api.emergencyContacts.upsert);
   const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const appVersion = Constants.expoConfig?.version ?? '1.0.0';
+
+  const handleNotifications = () => {
+    Alert.alert(
+      'Notifications',
+      'Get alerts for police notices, danger zones near you and updates on your reports.',
+      [
+        { text: 'View notifications', onPress: () => router.push('/(tabs)/notifications') },
+        {
+          text: 'Allow alerts',
+          onPress: () =>
+            void requestNotificationPermission().then((granted) => {
+              if (granted) {
+                Alert.alert('Alerts on', 'You will be notified about safety alerts near you.');
+              } else {
+                void Linking.openSettings();
+              }
+            }),
+        },
+        { text: 'Close', style: 'cancel' },
+      ],
+    );
+  };
+
+  const handlePrivacy = () => {
+    Alert.alert(
+      'Privacy & Security',
+      'Your profile is only visible to 3:11 Security responders in your region. Your location is used for SOS tracking and danger-zone warnings, and is never shown to other users. You can turn location sharing off in Location Settings at any time.',
+      [
+        { text: 'Open phone settings', onPress: () => void Linking.openSettings() },
+        { text: 'OK', style: 'cancel' },
+      ],
+    );
+  };
+
+  const handleHelp = () => {
+    Alert.alert('Help & Support', 'In an emergency, use PANIC on the home screen or call the police.', [
+      { text: 'Call police (10111)', onPress: () => void Linking.openURL('tel:10111') },
+      { text: 'Emergency numbers', onPress: () => router.push('/(tabs)/emergency') },
+      { text: 'Close', style: 'cancel' },
+    ]);
+  };
+
+  const handleAbout = () => {
+    Alert.alert(
+      '3:11 Security',
+      `Version ${appVersion}\n\nCommunity safety for Namibia: panic alerts with live tracking, crime reporting, danger-zone warnings and police notices.`,
+    );
+  };
 
   const [showAddContact, setShowAddContact] = useState(false);
   const [contactName, setContactName] = useState('');
   const [contactPhone, setContactPhone] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const { permission, sharingEnabled, setSharingEnabled } = useLocationContext();
+  const [alwaysAllowed, setAlwaysAllowed] = useState(false);
+
+  useEffect(() => {
+    void hasBackgroundPermission().then(setAlwaysAllowed);
+  }, [permission]);
+
+  const locationSubtitle = !sharingEnabled
+    ? 'Location sharing is off'
+    : permission === 'denied'
+      ? 'Permission denied — tap to fix'
+      : alwaysAllowed
+        ? 'On · SOS tracking & zone alerts work in background'
+        : 'On while app is open · tap to allow background';
+
+  const handleLocationSettings = () => {
+    Alert.alert(
+      'Location settings',
+      'Your location powers live SOS tracking, danger-zone warnings and alerts about incidents near you. It is never shown to other users.',
+      [
+        sharingEnabled
+          ? {
+              text: 'Turn off sharing',
+              style: 'destructive',
+              onPress: () => void setSharingEnabled(false),
+            }
+          : { text: 'Turn on sharing', onPress: () => void setSharingEnabled(true) },
+        ...(sharingEnabled && !alwaysAllowed
+          ? [
+              {
+                text: 'Allow in background',
+                onPress: () =>
+                  void requestBackgroundPermission().then((granted) => {
+                    setAlwaysAllowed(granted);
+                    if (!granted) void Linking.openSettings();
+                  }),
+              },
+            ]
+          : []),
+        { text: 'Open phone settings', onPress: () => void Linking.openSettings() },
+        { text: 'Close', style: 'cancel' as const },
+      ],
+    );
+  };
 
   const fullName = profile?.fullName ?? 'Demo User';
   const phoneNumber = profile?.phoneNumber ?? '';
@@ -104,6 +203,15 @@ function ProfileContent({ onSignOut }: { onSignOut: () => void }) {
       iconBg: colors.primaryLight,
       label: 'Edit Profile',
       subtitle: 'Update your personal information',
+      onPress: () => router.push('/profile-complete'),
+    },
+    {
+      icon: 'document-text-outline',
+      iconColor: '#DC2626',
+      iconBg: '#FEE2E2',
+      label: 'My reports',
+      subtitle: 'Track the reports you have sent',
+      onPress: () => router.push('/(tabs)/my-reports'),
     },
   ];
 
@@ -113,21 +221,24 @@ function ProfileContent({ onSignOut }: { onSignOut: () => void }) {
       iconColor: '#8B5CF6',
       iconBg: '#EDE9FE',
       label: 'Notifications',
-      subtitle: 'Configure alert preferences',
+      subtitle: 'Alert preferences and history',
+      onPress: handleNotifications,
     },
     {
       icon: 'location-outline',
       iconColor: '#10B981',
       iconBg: '#D1FAE5',
       label: 'Location Settings',
-      subtitle: 'Manage location permissions',
+      subtitle: locationSubtitle,
+      onPress: handleLocationSettings,
     },
     {
       icon: 'shield-outline',
       iconColor: colors.primary,
       iconBg: colors.primaryLight,
       label: 'Privacy & Security',
-      subtitle: 'Control your data and privacy',
+      subtitle: 'How your data and location are used',
+      onPress: handlePrivacy,
     },
   ];
 
@@ -137,14 +248,16 @@ function ProfileContent({ onSignOut }: { onSignOut: () => void }) {
       iconColor: colors.warning,
       iconBg: colors.warningBg,
       label: 'Help & Support',
-      subtitle: 'Get help or report an issue',
+      subtitle: 'Emergency numbers and help',
+      onPress: handleHelp,
     },
     {
       icon: 'information-circle-outline',
       iconColor: colors.textSecondary,
       iconBg: colors.surfaceSecondary,
       label: 'About 3:11 Security',
-      subtitle: 'Version 2.0 – Community edition',
+      subtitle: `Version ${appVersion}`,
+      onPress: handleAbout,
     },
   ];
 
@@ -159,7 +272,17 @@ function ProfileContent({ onSignOut }: { onSignOut: () => void }) {
           <View style={profileStyles.headerTop}>
             <View style={profileStyles.backPlaceholder} />
             <Text style={profileStyles.headerTitle}>Profile</Text>
-            <Pressable style={profileStyles.menuBtn}>
+            <Pressable
+              accessibilityLabel="Profile options"
+              onPress={() =>
+                Alert.alert('Profile', undefined, [
+                  { text: 'Edit profile', onPress: () => router.push('/profile-complete') },
+                  { text: 'Sign out', style: 'destructive', onPress: onSignOut },
+                  { text: 'Cancel', style: 'cancel' },
+                ])
+              }
+              style={profileStyles.menuBtn}
+            >
               <Ionicons color={colors.textInverse} name="ellipsis-vertical" size={22} />
             </Pressable>
           </View>

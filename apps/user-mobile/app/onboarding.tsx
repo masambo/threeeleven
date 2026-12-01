@@ -1,6 +1,6 @@
 import { colors, fontSizes, radii, shadows, spacing } from '@/lib/theme';
 import { Ionicons } from '@expo/vector-icons';
-import * as SecureStore from 'expo-secure-store';
+import * as SecureStore from '../lib/storage';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import {

@@ -1,6 +1,14 @@
 import type { LucideIcon } from "lucide-react";
 import type { Tone } from "@/lib/operations-data";
 
+const TONE_COLOR: Record<Tone, string> = {
+  brand: "#2563eb",
+  emergency: "#ef4444",
+  muted: "#64748b",
+  safety: "#16a34a",
+  warning: "#f59e0b",
+};
+
 export function MetricCard({
   icon: Icon,
   label,
@@ -14,28 +22,34 @@ export function MetricCard({
   trend?: string;
   value: string;
 }) {
+  const accent = TONE_COLOR[tone];
+
   return (
-    <article className="rounded-lg border border-[var(--color-operations-border)] bg-[var(--color-operations-panel)] p-4">
+    <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-colors hover:border-slate-300">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-sm font-medium text-slate-300">{label}</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">
+            {label}
+          </p>
           <p
-            className="mt-2 text-4xl font-semibold tabular-nums"
-            style={{ color: `var(--color-${tone})` }}
+            className="mt-2 text-3xl font-semibold tabular-nums"
+            style={{ color: accent }}
           >
             {value}
           </p>
         </div>
         {Icon ? (
           <div
-            className="grid h-11 w-11 place-items-center rounded-md bg-[#061927]"
-            style={{ color: `var(--color-${tone})` }}
+            className="grid h-11 w-11 place-items-center rounded-xl"
+            style={{ background: `${accent}14`, color: accent }}
           >
-            <Icon aria-hidden size={22} strokeWidth={2} />
+            <Icon aria-hidden size={20} strokeWidth={2} />
           </div>
         ) : null}
       </div>
-      {trend ? <p className="mt-3 text-xs font-semibold text-slate-400">{trend}</p> : null}
+      {trend ? (
+        <p className="mt-3 text-xs font-medium text-slate-500">{trend}</p>
+      ) : null}
     </article>
   );
 }

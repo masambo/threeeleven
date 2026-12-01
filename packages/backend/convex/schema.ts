@@ -77,7 +77,11 @@ export default defineSchema({
     .index("by_email", ["email"])
     .index("by_role", ["role"])
     .index("by_region_and_role", ["region", "role"])
-    .index("by_isActive", ["isActive"]),
+    .index("by_isActive", ["isActive"])
+    .searchIndex("search_fullName", {
+      searchField: "fullName",
+      filterFields: ["region", "role", "isActive"],
+    }),
 
   regions: defineTable({
     name: v.string(),
@@ -141,12 +145,22 @@ export default defineSchema({
     ),
     notifiedContacts: v.array(v.string()),
     notifiedServices: v.array(v.string()),
+    // Region of the user at trigger time; scopes which admins can see it.
+    region: v.optional(v.string()),
+    // Latest live-tracking fix (latitude/longitude above are kept current).
+    locationAccuracy: v.optional(v.number()),
+    lastLocationAt: v.optional(v.number()),
     legacySupabaseId: v.optional(v.string()),
     updatedAt: v.number(),
   })
     .index("by_userId", ["userId"])
     .index("by_status_and_triggeredAt", ["status", "triggeredAt"])
-    .index("by_isActive_and_triggeredAt", ["isActive", "triggeredAt"]),
+    .index("by_isActive_and_triggeredAt", ["isActive", "triggeredAt"])
+    .index("by_region_and_isActive_and_triggeredAt", [
+      "region",
+      "isActive",
+      "triggeredAt",
+    ]),
 
   missingReports: defineTable({
     userId: v.id("users"),
@@ -165,6 +179,8 @@ export default defineSchema({
     photoImageIds: v.array(v.id("_storage")),
     photoUrls: v.array(v.string()),
     adminNotes: v.optional(v.string()),
+    // Reporter's region at submission; scopes which admins review it.
+    region: v.optional(v.string()),
     status: missingReportStatus,
     approvedByUserId: v.optional(v.id("users")),
     publishedAt: v.optional(v.number()),
@@ -174,6 +190,7 @@ export default defineSchema({
     .index("by_userId", ["userId"])
     .index("by_status", ["status"])
     .index("by_reportType_and_status", ["reportType", "status"])
+    .index("by_region_and_status", ["region", "status"])
     .index("by_serialNumber", ["serialNumber"]),
 
   stolenItems: defineTable({
@@ -308,10 +325,25 @@ export default defineSchema({
     longitude: v.number(),
     accuracy: v.optional(v.number()),
     source: v.optional(v.string()),
+    // Grid cell (see geo.ts `cellKey`) used to find users near a point.
+    cell: v.optional(v.string()),
     updatedAt: v.number(),
   })
     .index("by_userId", ["userId"])
-    .index("by_updatedAt", ["updatedAt"]),
+    .index("by_updatedAt", ["updatedAt"])
+    .index("by_cell_and_updatedAt", ["cell", "updatedAt"]),
+
+  // Live GPS trail sent by a phone while its emergency alert is active.
+  emergencyLocationPoints: defineTable({
+    alertId: v.id("emergencyAlerts"),
+    userId: v.id("users"),
+    latitude: v.number(),
+    longitude: v.number(),
+    accuracy: v.optional(v.number()),
+    speed: v.optional(v.number()),
+    heading: v.optional(v.number()),
+    recordedAt: v.number(),
+  }).index("by_alertId_and_recordedAt", ["alertId", "recordedAt"]),
 
   dangerZones: defineTable({
     name: v.string(),
@@ -355,6 +387,11 @@ export default defineSchema({
     longitude: v.optional(v.number()),
   })
     .index("by_userId_and_enteredAt", ["userId", "enteredAt"])
+    .index("by_userId_and_dangerZoneId_and_enteredAt", [
+      "userId",
+      "dangerZoneId",
+      "enteredAt",
+    ])
     .index("by_dangerZoneId_and_enteredAt", ["dangerZoneId", "enteredAt"]),
 
   proximityAlerts: defineTable({

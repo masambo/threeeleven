@@ -1,4 +1,5 @@
 import { colors, fontSizes, radii, shadows, spacing } from '@/lib/theme';
+import { useLocationContext } from '@/components/LocationProvider';
 import { getKnownLocation } from '@/lib/location';
 import { api } from '@311-security/backend/convex/_generated/api';
 import type { Id } from '@311-security/backend/convex/_generated/dataModel';
@@ -6,7 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useMutation } from 'convex/react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Image,
@@ -128,6 +129,15 @@ export default function ReportScreen() {
   const [description, setDescription] = useState('');
   const [region, setRegion] = useState('Khomas');
   const [city, setCity] = useState('Windhoek');
+  const { place } = useLocationContext();
+  const placeEditedByUser = useRef(false);
+
+  // Fill town/region from the phone's location unless the user typed their own.
+  useEffect(() => {
+    if (!place || placeEditedByUser.current) return;
+    if (place.region) setRegion(place.region);
+    if (place.city) setCity(place.city);
+  }, [place]);
   const [severity, setSeverity] = useState<Severity>('medium');
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [itemName, setItemName] = useState('');
@@ -221,26 +231,31 @@ export default function ReportScreen() {
         });
       }
 
+      const resetForm = () => {
+        setStep(0);
+        setSelectedCategory(null);
+        setTitle('');
+        setDescription('');
+        setItemName('');
+        setItemCategory('Phone');
+        setSerialNumber('');
+        setBrandOrModel('');
+        setEvidenceImage(null);
+        setSeverity('medium');
+        setIsAnonymous(false);
+      };
       Alert.alert(
         'Report submitted',
-        'Your crime report has been submitted and sent to regional admins for review.',
+        'Your crime report has been submitted and sent to regional admins for review. You can follow its status in My reports.',
         [
           {
-            text: 'OK',
+            text: 'View my reports',
             onPress: () => {
-              setStep(0);
-              setSelectedCategory(null);
-              setTitle('');
-              setDescription('');
-              setItemName('');
-              setItemCategory('Phone');
-              setSerialNumber('');
-              setBrandOrModel('');
-              setEvidenceImage(null);
-              setSeverity('medium');
-              setIsAnonymous(false);
+              resetForm();
+              router.push('/(tabs)/my-reports');
             },
           },
+          { text: 'OK', onPress: resetForm },
         ],
       );
     } catch (error) {
@@ -276,7 +291,15 @@ export default function ReportScreen() {
         <View style={screenStyles.headerIconWrap}>
           <Image resizeMode="contain" source={reportCrimeIcon} style={screenStyles.headerIcon} />
         </View>
-        <Text style={screenStyles.headerTitle}>Report Crime</Text>
+        <Text style={[screenStyles.headerTitle, { flex: 1 }]}>Report Crime</Text>
+        <Pressable
+          accessibilityLabel="My reports"
+          onPress={() => router.push('/(tabs)/my-reports')}
+          style={screenStyles.myReportsBtn}
+        >
+          <Ionicons color={colors.primary} name="document-text-outline" size={16} />
+          <Text style={screenStyles.myReportsText}>My reports</Text>
+        </Pressable>
       </View>
 
       {/* ── Step indicator ── */}
@@ -461,7 +484,10 @@ export default function ReportScreen() {
               <View style={[formStyles.fieldGroup, { flex: 1 }]}>
                 <Text style={formStyles.fieldLabel}>Region</Text>
                 <TextInput
-                  onChangeText={setRegion}
+                  onChangeText={(value) => {
+                    placeEditedByUser.current = true;
+                    setRegion(value);
+                  }}
                   placeholder="e.g. Khomas"
                   placeholderTextColor={colors.textTertiary}
                   style={formStyles.input}
@@ -471,7 +497,10 @@ export default function ReportScreen() {
               <View style={[formStyles.fieldGroup, { flex: 1 }]}>
                 <Text style={formStyles.fieldLabel}>City / Town</Text>
                 <TextInput
-                  onChangeText={setCity}
+                  onChangeText={(value) => {
+                    placeEditedByUser.current = true;
+                    setCity(value);
+                  }}
                   placeholder="e.g. Windhoek"
                   placeholderTextColor={colors.textTertiary}
                   style={formStyles.input}
@@ -700,6 +729,16 @@ const screenStyles = StyleSheet.create({
     width: 44,
   },
   headerTitle: { color: colors.textInverse, fontSize: fontSizes.xl, fontWeight: '900' },
+  myReportsBtn: {
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderRadius: radii.full,
+    flexDirection: 'row',
+    gap: 4,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 7,
+  },
+  myReportsText: { color: colors.primary, fontSize: fontSizes.sm, fontWeight: '700' },
   stepRow: {
     alignItems: 'flex-start',
     backgroundColor: '#EEF4FF',

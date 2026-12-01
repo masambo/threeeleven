@@ -81,6 +81,7 @@ export default function StolenItemsPage() {
         emptyMessage="No stolen items reported"
         isLoading={result === undefined}
         onAction={handleAction}
+        statusColumns={[5]}
         rows={items.map((item) => ({
           action:
             item.status === "reported"

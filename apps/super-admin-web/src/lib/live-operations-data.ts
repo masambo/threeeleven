@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Doc } from "@311-security/backend/convex/_generated/dataModel";
+import type { AdminCrimeReport } from "@311-security/backend/convex/crimeReports";
 import type { MapMarker, Tone } from "@/lib/operations-data";
 import type { DataTableRow } from "@/lib/table-rows";
 
@@ -87,16 +88,22 @@ function locationFromAlert(alert: Doc<"emergencyAlerts">) {
   return "Unknown location";
 }
 
+/** Label for the one-click next step in each workflow (matches the pages). */
 function actionForStatus(status: string) {
-  if (status === "active" || status === "pending") {
-    return "Dispatch";
+  switch (status) {
+    case "active":
+      return "Mark responding";
+    case "responding":
+      return "Mark resolved";
+    case "pending":
+      return "Start investigating";
+    case "investigating":
+      return "Mark resolved";
+    case "resolved":
+      return "Close report";
+    default:
+      return "Closed";
   }
-
-  if (status === "responding" || status === "investigating") {
-    return "Track";
-  }
-
-  return "Review";
 }
 
 export function emergencyAlertRows(alerts: Array<Doc<"emergencyAlerts">>): DataTableRow[] {
@@ -114,13 +121,13 @@ export function emergencyAlertRows(alerts: Array<Doc<"emergencyAlerts">>): DataT
   }));
 }
 
-export function crimeReportRows(reports: Array<Doc<"crimeReports">>): DataTableRow[] {
+export function crimeReportRows(reports: Array<AdminCrimeReport>): DataTableRow[] {
   return reports.map((report) => ({
     id: report._id,
     action: actionForStatus(report.status),
     cells: [
       shortId("CR", report._id),
-      report.crimeType,
+      formatLabel(report.crimeType),
       placeFromParts(report.city, report.region),
       formatLabel(report.status),
       formatLabel(report.severity),
@@ -192,7 +199,7 @@ export function userRows(users: Array<Doc<"users">>): DataTableRow[] {
 export function regionRows(regions: Array<Doc<"regions">>): DataTableRow[] {
   return regions.map((region) => ({
     id: region._id,
-    action: "Review",
+    action: "",
     cells: [
       region.name,
       region.description ??
@@ -200,28 +207,24 @@ export function regionRows(regions: Array<Doc<"regions">>): DataTableRow[] {
           ? `${region.centerLatitude.toFixed(2)}, ${region.centerLongitude.toFixed(2)}`
           : "Center unset"),
       region.centerLatitude !== undefined ? "Mapped" : "Setup needed",
-      "Review",
     ],
   }));
 }
 
 export function dashboardMetrics({
-  crimeReports,
   emergencyAlerts,
   regions,
+  reportCounts,
   safetyAlerts,
 }: {
-  crimeReports: Array<Doc<"crimeReports">>;
   emergencyAlerts: Array<Doc<"emergencyAlerts">>;
   regions: Array<Doc<"regions">>;
+  /** From `crimeReports.counts`, so totals don't depend on loaded rows. */
+  reportCounts: { pending: number; criticalOpen: number } | undefined;
   safetyAlerts: Array<Doc<"safetyAlerts">>;
 }) {
-  const pendingReports = crimeReports.filter(
-    (report) => report.status === "pending",
-  ).length;
-  const criticalReports = crimeReports.filter(
-    (report) => report.severity.toLowerCase() === "critical",
-  ).length;
+  const pendingReports = reportCounts?.pending;
+  const criticalReports = reportCounts?.criticalOpen;
   const regionalAlerts = safetyAlerts.filter(
     (alert) => alert.region !== undefined,
   ).length;
@@ -235,8 +238,9 @@ export function dashboardMetrics({
     },
     {
       label: "Pending reports",
-      value: String(pendingReports),
-      trend: `${criticalReports} critical`,
+      value: pendingReports === undefined ? "…" : String(pendingReports),
+      trend:
+        criticalReports === undefined ? "" : `${criticalReports} critical open`,
       tone: "warning",
     },
     {
@@ -313,7 +317,7 @@ export function priorityQueueItems({
   dangerZones,
   emergencyAlerts,
 }: {
-  crimeReports: Array<Doc<"crimeReports">>;
+  crimeReports: Array<AdminCrimeReport>;
   dangerZones: Array<Doc<"dangerZones">>;
   emergencyAlerts: Array<Doc<"emergencyAlerts">>;
 }): QueueItem[] {
@@ -387,7 +391,7 @@ function riskTone(riskLevel: Doc<"dangerZones">["riskLevel"]): Tone {
   return "safety";
 }
 
-function reportTone(report: Doc<"crimeReports">): Tone {
+function reportTone(report: AdminCrimeReport): Tone {
   if (report.severity.toLowerCase() === "critical") {
     return "emergency";
   }
@@ -405,7 +409,7 @@ export function mapMarkers({
   emergencyAlerts,
   regions,
 }: {
-  crimeReports: Array<Doc<"crimeReports">>;
+  crimeReports: Array<AdminCrimeReport>;
   dangerZones: Array<Doc<"dangerZones">>;
   emergencyAlerts: Array<Doc<"emergencyAlerts">>;
   regions: Array<Doc<"regions">>;
@@ -560,7 +564,7 @@ export function emergencyMetrics(alerts: Array<Doc<"emergencyAlerts">>) {
   };
 }
 
-export function crimeMetrics(reports: Array<Doc<"crimeReports">>) {
+export function crimeMetrics(reports: Array<AdminCrimeReport>) {
   return {
     critical: String(
       reports.filter((report) => report.severity.toLowerCase() === "critical")

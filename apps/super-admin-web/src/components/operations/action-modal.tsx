@@ -18,20 +18,23 @@ export function ActionModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm">
       <div
-        className="w-full max-w-lg rounded-lg border border-[var(--color-operations-border)] bg-[var(--color-operations-panel)] p-6 shadow-2xl"
-        role="dialog"
-        aria-modal="true"
         aria-labelledby="action-modal-title"
+        aria-modal="true"
+        className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
+        role="dialog"
       >
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-white" id="action-modal-title">
+          <h2
+            className="text-lg font-semibold text-slate-900"
+            id="action-modal-title"
+          >
             {title}
           </h2>
           <button
             aria-label="Close"
-            className="rounded-md px-2 py-1 text-sm text-slate-400 transition hover:text-white"
+            className="rounded-md px-2 py-1 text-sm text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
             onClick={onClose}
             type="button"
           >
@@ -52,15 +55,15 @@ export function ModalField({
   children: ReactNode;
 }) {
   return (
-    <label className="flex flex-col gap-1.5 text-sm text-slate-300">
-      <span className="font-semibold">{label}</span>
+    <label className="flex flex-col gap-1.5 text-sm text-slate-700">
+      <span className="font-medium">{label}</span>
       {children}
     </label>
   );
 }
 
 export function modalInputClassName() {
-  return "h-10 rounded-md border border-[var(--color-operations-border)] bg-[#061927] px-3 text-sm text-white outline-none focus:border-[var(--color-brand)]";
+  return "h-10 rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
 }
 
 export function ModalActions({
@@ -77,14 +80,14 @@ export function ModalActions({
   return (
     <div className="mt-6 flex justify-end gap-2">
       <button
-        className="h-10 rounded-md border border-[var(--color-operations-border)] px-4 text-sm font-bold text-slate-200 transition hover:border-[var(--color-brand)]"
+        className="h-10 rounded-md border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
         onClick={onCancel}
         type="button"
       >
         Cancel
       </button>
       <button
-        className="h-10 rounded-md bg-[var(--color-brand)] px-4 text-sm font-bold text-[#03111d] transition hover:opacity-90 disabled:opacity-60"
+        className="h-10 rounded-md bg-blue-600 px-4 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:opacity-60"
         disabled={isSubmitting}
         onClick={onSubmit}
         type="button"

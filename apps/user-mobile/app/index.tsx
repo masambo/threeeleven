@@ -2,7 +2,7 @@ import { colors } from '@/lib/theme';
 import { api } from '@311-security/backend/convex/_generated/api';
 import { useAuth } from '@clerk/expo';
 import { useQuery } from 'convex/react';
-import * as SecureStore from 'expo-secure-store';
+import * as SecureStore from '../lib/storage';
 import { Redirect } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';

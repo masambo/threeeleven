@@ -1,3 +1,4 @@
+import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 
@@ -69,20 +70,22 @@ export async function notifyAdmins(
   }
 }
 
+/**
+ * Notifies every active user (in `region`, if given). The work is done in
+ * batches by a scheduled job so it is not capped by one transaction's limits.
+ */
 export async function notifyActiveUsers(
   ctx: MutationCtx,
   input: NotificationInput & { region?: string },
 ) {
-  const users = await ctx.db
-    .query("users")
-    .withIndex("by_isActive", (q) => q.eq("isActive", true))
-    .take(100);
-
-  for (const user of users) {
-    if (input.region !== undefined && user.region !== input.region) {
-      continue;
-    }
-
-    await insertNotification(ctx, user._id, input);
-  }
+  await ctx.scheduler.runAfter(0, internal.notifications.fanOutToActiveUsers, {
+    type: input.type,
+    title: input.title,
+    message: input.message,
+    region: input.region,
+    relatedEntityId: input.relatedEntityId,
+    relatedEntityType: input.relatedEntityType,
+    actionUrl: input.actionUrl,
+    cursor: null,
+  });
 }

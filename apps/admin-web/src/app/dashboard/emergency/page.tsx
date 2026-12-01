@@ -5,10 +5,12 @@ import type { Id } from "@311-security/backend/convex/_generated/dataModel";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { Ambulance, Building2, Flame, Phone, Shield } from "lucide-react";
+import { EmergencyDetail } from "@/components/details/emergency-detail";
 import { DataTable } from "@/components/operations/data-table";
 import { MapPanel } from "@/components/operations/map-panel";
 import { MetricCard } from "@/components/operations/metric-card";
 import { PageHeader } from "@/components/operations/page-header";
+import { useAction } from "@/components/operations/toast";
 import type { DataTableRow } from "@/lib/table-rows";
 import {
   LIST_PAGE_ARGS,
@@ -40,10 +42,9 @@ const SERVICE_ICONS: Record<ServiceType, LucideIcon> = {
 };
 
 export default function EmergencyPage() {
-  const updateStatus = useMutation(api.emergencyAlerts.updateStatus);
   const upsertService = useMutation(api.emergencyServices.upsert);
-  const [isUpdating, setIsUpdating] = useState(false);
-  const [isSavingService, setIsSavingService] = useState(false);
+  const { run, isRunning: isSavingService } = useAction();
+  const [openAlertId, setOpenAlertId] = useState<Id<"emergencyAlerts"> | null>(null);
   const [serviceName, setServiceName] = useState("");
   const [serviceType, setServiceType] = useState<ServiceType>("police");
   const [phoneNumber, setPhoneNumber] = useState("");
@@ -55,68 +56,49 @@ export default function EmergencyPage() {
     LIST_PAGE_ARGS,
   );
   const emergencyServices = useQuery(api.emergencyServices.active, {});
+  const emergencyTrails = useQuery(api.emergencyAlerts.trailsForAdmin, {});
   const regions = useQuery(api.regions.list);
+  const profile = useQuery(api.users.current);
+  // Regional admins can only add numbers for their own region.
+  const lockedRegion = profile?.role === "admin" ? profile.region : undefined;
   const emergencyAlerts = pageItems(emergencyAlertsResult);
   const regionItems = regions ?? [];
   const metrics = emergencyMetrics(emergencyAlerts);
   const emergencyMarkers = mapMarkers({
     crimeReports: [],
     emergencyAlerts,
+    emergencyTrails: emergencyTrails ?? [],
     regions: regionItems,
     safetyAlerts: [],
   });
 
-  const handleAction = async (row: DataTableRow) => {
-    const alertId = row.id as Id<"emergencyAlerts">;
-    const alert = emergencyAlerts.find((item) => item._id === alertId);
-    if (!alert || isUpdating) {
+  const handleSaveService = () => {
+    if (!serviceName.trim() || !phoneNumber.trim()) {
       return;
     }
 
-    const nextStatus =
-      alert.status === "active"
-        ? "responding"
-        : alert.status === "responding"
-          ? "resolved"
-          : "false_alarm";
-
-    setIsUpdating(true);
-    try {
-      await updateStatus({ alertId, status: nextStatus });
-    } finally {
-      setIsUpdating(false);
-    }
-  };
-
-  const handleSaveService = async () => {
-    if (!serviceName.trim() || !phoneNumber.trim() || isSavingService) {
-      return;
-    }
-
-    setIsSavingService(true);
-    try {
+    const savedName = serviceName.trim();
+    void run(async () => {
       await upsertService({
         city: city.trim() || undefined,
         isActive: true,
-        isNational: region.trim().length === 0,
+        isNational: lockedRegion === undefined && region.trim().length === 0,
         name: serviceName.trim(),
         notes: notes.trim() || undefined,
         phoneNumber: phoneNumber.trim(),
         priority: 10,
-        region: region.trim() || undefined,
+        region: lockedRegion ?? (region.trim() || undefined),
         type: serviceType,
       });
       setServiceName("");
       setPhoneNumber("");
       setNotes("");
-    } finally {
-      setIsSavingService(false);
-    }
+    }, `${savedName} added to emergency numbers`);
   };
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader eyebrow="Community watch" title="Community Alerts" />
+      <PageHeader eyebrow="Emergency response" title="SOS Alerts" />
 
       <div className="grid gap-4 md:grid-cols-3">
         <MetricCard
@@ -131,11 +113,18 @@ export default function EmergencyPage() {
 
       <DataTable
         columns={["ID", "Type", "Location", "Status", "Age", "Action"]}
-        emptyMessage="No active community alerts"
+        emptyMessage="No active SOS alerts"
         isLoading={emergencyAlertsResult === undefined}
-        onAction={handleAction}
-        rows={emergencyAlertRows(emergencyAlerts)}
+        onAction={(row: DataTableRow) => setOpenAlertId(row.id as Id<"emergencyAlerts">)}
+        rows={emergencyAlertRows(emergencyAlerts).map((row) => ({
+          ...row,
+          action: "Open",
+          cells: [...row.cells.slice(0, -1), "Open"],
+        }))}
+        statusColumns={[3]}
       />
+
+      <EmergencyDetail alertId={openAlertId} onClose={() => setOpenAlertId(null)} />
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-200 px-5 py-4">
@@ -249,10 +238,12 @@ export default function EmergencyPage() {
                 value={city}
               />
               <input
-                className="min-h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-900 outline-none transition focus:border-blue-500 focus:bg-white"
+                aria-label="Region"
+                className="min-h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-900 outline-none transition focus:border-blue-500 focus:bg-white read-only:text-slate-500"
                 onChange={(event) => setRegion(event.target.value)}
-                placeholder="Region"
-                value={region}
+                placeholder="Region (blank = national)"
+                readOnly={lockedRegion !== undefined}
+                value={lockedRegion ?? region}
               />
             </div>
             <textarea
@@ -264,7 +255,7 @@ export default function EmergencyPage() {
             <button
               className="min-h-11 rounded-xl bg-blue-600 px-4 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"
               disabled={!serviceName.trim() || !phoneNumber.trim() || isSavingService}
-              onClick={() => void handleSaveService()}
+              onClick={handleSaveService}
               type="button"
             >
               {isSavingService ? "Saving..." : "Add emergency number"}

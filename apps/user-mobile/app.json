@@ -2,7 +2,7 @@
   "expo": {
     "name": "user-mobile",
     "slug": "user-mobile",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "scheme": "security311",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -10,7 +10,8 @@
     "ios": {
       "infoPlist": {
         "NSCameraUsageDescription": "3:11 Security uses your camera to scan serial numbers and product barcodes.",
-        "NSLocationWhenInUseUsageDescription": "3:11 Security uses your location to attach accurate coordinates to emergency alerts and safety reports."
+        "NSLocationWhenInUseUsageDescription": "3:11 Security uses your location to attach accurate coordinates to emergency alerts and reports, and to warn you about nearby danger zones.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "3:11 Security uses your location in the background only while you have an active SOS (so responders can follow you) and to warn you when you enter a danger zone."
       },
       "supportsTablet": true
     },
@@ -25,9 +26,15 @@
       "permissions": [
         "CAMERA",
         "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "POST_NOTIFICATIONS",
+        "VIBRATE"
       ],
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "versionCode": 2
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -36,7 +43,11 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "3:11 Security uses your location to attach accurate coordinates to emergency alerts and safety reports."
+          "locationWhenInUsePermission": "3:11 Security uses your location to attach accurate coordinates to emergency alerts and reports, and to warn you about nearby danger zones.",
+          "locationAlwaysAndWhenInUsePermission": "3:11 Security uses your location in the background only while you have an active SOS (so responders can follow you) and to warn you when you enter a danger zone.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
         }
       ],
       [
@@ -51,10 +62,21 @@
           "cameraPermission": "3:11 Security uses your camera to scan serial numbers and product barcodes."
         }
       ],
+      [
+        "expo-notifications",
+        {
+          "color": "#DC2626"
+        }
+      ],
       "expo-router",
       "@clerk/expo",
-      "expo-audio",
       "expo-web-browser"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "ad16f10a-dcbb-47b6-962b-2a3ca92a4bd9"
+      }
+    },
+    "owner": "bosco26"
   }
 }

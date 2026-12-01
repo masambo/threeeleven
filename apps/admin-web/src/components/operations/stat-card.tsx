@@ -12,6 +12,8 @@ interface StatCardProps {
     label: string;
   };
   sparkline?: number[];
+  /** For counts where more is worse (emergencies, backlog): rises show red. */
+  riseIsBad?: boolean;
   value: string | number;
 }
 
@@ -32,12 +34,19 @@ export function StatCard({
   accent = "#2563eb",
   icon: Icon,
   label,
+  riseIsBad = false,
   sparkline,
   trend,
   value,
 }: StatCardProps) {
   const TrendIcon = trend ? TREND_ICONS[trend.direction] : null;
-  const trendColor = trend ? TREND_COLORS[trend.direction] : undefined;
+  const colorKey =
+    trend && riseIsBad && trend.direction !== "flat"
+      ? trend.direction === "up"
+        ? "down"
+        : "up"
+      : trend?.direction;
+  const trendColor = colorKey ? TREND_COLORS[colorKey] : undefined;
 
   return (
     <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-colors hover:border-slate-300">

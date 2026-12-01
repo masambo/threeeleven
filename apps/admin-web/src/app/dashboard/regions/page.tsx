@@ -37,7 +37,7 @@ export default function RegionsPage() {
     <div className="flex flex-col gap-6">
       <PageHeader eyebrow="Regional coverage" title="Regions" />
 
-      <p className="text-sm text-slate-400">
+      <p className="text-sm text-slate-600">
         Region creation is managed in the super-admin console.
       </p>
 
@@ -58,10 +58,11 @@ export default function RegionsPage() {
       />
 
       <DataTable
-        columns={["Region", "Center", "Signal", "Action"]}
+        columns={["Region", "Center", "Map status"]}
         emptyMessage="No regions configured yet"
         isLoading={regions === undefined}
         rows={regionRows(regionItems)}
+        statusColumns={[2]}
       />
     </div>
   );

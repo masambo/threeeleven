@@ -106,7 +106,14 @@ export function DonutChart({
   const circumference = 2 * Math.PI * radius;
   const total = segments.reduce((sum, s) => sum + s.value, 0) || 1;
 
-  let cumulative = 0;
+  // Each segment starts where the previous ones end.
+  const arcs = segments.map((segment, index) => {
+    const dash = (segment.value / total) * circumference;
+    const start = segments
+      .slice(0, index)
+      .reduce((sum, previous) => sum + (previous.value / total) * circumference, 0);
+    return { segment, dash, gap: circumference - dash, offset: -start };
+  });
 
   return (
     <div className="relative inline-flex items-center justify-center">
@@ -119,12 +126,7 @@ export function DonutChart({
           stroke="#e2e8f0"
           strokeWidth={thickness}
         />
-        {segments.map((segment) => {
-          const dash = (segment.value / total) * circumference;
-          const gap = circumference - dash;
-          const offset = -cumulative;
-          cumulative += dash;
-
+        {arcs.map(({ segment, dash, gap, offset }) => {
           return (
             <circle
               cx={center}

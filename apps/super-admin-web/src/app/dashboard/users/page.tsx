@@ -100,21 +100,21 @@ export default function UsersPage() {
     <div className="flex flex-col gap-6">
       <PageHeader eyebrow="Identity and access" title="Users & Admins">
         <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
-          <label className="flex h-10 w-full items-center gap-2 rounded-md border border-[var(--color-operations-border)] bg-[#061927] px-3 text-sm focus-within:border-[var(--color-brand)] sm:w-64">
+          <label className="flex h-10 w-full items-center gap-2 rounded-md border border-slate-200 bg-white px-3 text-sm focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100 sm:w-64">
             <Search aria-hidden className="text-slate-400" size={16} />
             <span className="sr-only">Search users by name</span>
             <input
-              className="flex-1 bg-transparent text-white placeholder:text-slate-500 focus:outline-none"
+              className="flex-1 bg-transparent text-slate-900 placeholder:text-slate-400 focus:outline-none"
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search by name"
               type="search"
               value={search}
             />
           </label>
-          <label className="flex items-center gap-2 text-sm text-slate-300">
+          <label className="flex items-center gap-2 text-sm text-slate-600">
             <input
               checked={includeInactive}
-              className="h-4 w-4 accent-[var(--color-brand)]"
+              className="h-4 w-4 accent-blue-600"
               onChange={(event) => setIncludeInactive(event.target.checked)}
               type="checkbox"
             />
@@ -152,7 +152,7 @@ export default function UsersPage() {
         title={editing ? `Manage ${editing.fullName}` : "Manage user"}
       >
         <div className="flex flex-col gap-4">
-          <p className="text-sm text-slate-400">{editing?.email}</p>
+          <p className="text-sm text-slate-500">{editing?.email}</p>
           <ModalField label="Role">
             <select
               className={modalInputClassName()}
@@ -181,14 +181,14 @@ export default function UsersPage() {
             </select>
           </ModalField>
           {regionNames.length === 0 ? (
-            <p className="text-sm text-amber-300">
+            <p className="text-sm text-amber-700">
               No regions exist yet. Create one under “All regions” first.
             </p>
           ) : null}
-          <label className="flex items-center gap-2 text-sm text-slate-200">
+          <label className="flex items-center gap-2 text-sm text-slate-700">
             <input
               checked={isActive}
-              className="h-4 w-4 accent-[var(--color-brand)]"
+              className="h-4 w-4 accent-blue-600"
               onChange={(event) => setIsActive(event.target.checked)}
               type="checkbox"
             />

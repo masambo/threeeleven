@@ -11,6 +11,7 @@
 import type * as auth from "../auth.js";
 import type * as crimeReports from "../crimeReports.js";
 import type * as dangerZones from "../dangerZones.js";
+import type * as dashboard from "../dashboard.js";
 import type * as emergencyAlerts from "../emergencyAlerts.js";
 import type * as emergencyContacts from "../emergencyContacts.js";
 import type * as geo from "../geo.js";
@@ -35,6 +36,7 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   crimeReports: typeof crimeReports;
   dangerZones: typeof dangerZones;
+  dashboard: typeof dashboard;
   emergencyAlerts: typeof emergencyAlerts;
   emergencyContacts: typeof emergencyContacts;
   geo: typeof geo;

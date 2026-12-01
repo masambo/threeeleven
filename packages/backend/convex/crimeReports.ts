@@ -2,7 +2,7 @@ import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, type QueryCtx } from "./_generated/server";
 import {
   adminRegionScope,
   assertAdminCanAccessRegion,
@@ -184,6 +184,17 @@ export const updateStatus = mutation({
       throw new Error("Report not found");
     }
     assertAdminCanAccessRegion(admin, report.region);
+    if (args.assignedOfficerId !== undefined) {
+      const officer = await ctx.db.get(args.assignedOfficerId);
+      if (
+        officer === null ||
+        !officer.isActive ||
+        (officer.role !== "admin" && officer.role !== "super_admin") ||
+        (officer.role === "admin" && officer.region !== report.region)
+      ) {
+        throw new Error("Reports can only be assigned to an active admin in the report's region");
+      }
+    }
 
     // Leave the officer and notes alone unless new values were sent.
     const patch: Partial<Doc<"crimeReports">> = {
@@ -250,6 +261,59 @@ export const counts = query({
         (report) => report.severity.toLowerCase() === "critical",
       ).length,
       capped: byStatus.some((reports) => reports.length === COUNT_CAP),
+    };
+  },
+});
+
+/** Resolves stored image ids to URLs and merges them with saved URLs. */
+export async function imageUrls(
+  ctx: QueryCtx,
+  storageIds: Array<Id<"_storage">>,
+  savedUrls: string[],
+): Promise<string[]> {
+  const resolved = await Promise.all(
+    storageIds.map(async (storageId) => await ctx.storage.getUrl(storageId)),
+  );
+  return [
+    ...new Set([
+      ...savedUrls,
+      ...resolved.filter((url): url is string => url !== null),
+    ]),
+  ];
+}
+
+/** Everything the report detail panel needs, in the admin's scope. */
+export const getForAdmin = query({
+  args: {
+    reportId: v.id("crimeReports"),
+  },
+  handler: async (ctx, args) => {
+    const admin = await requireAdmin(ctx);
+    const report = await ctx.db.get(args.reportId);
+    if (report === null) {
+      return null;
+    }
+    assertAdminCanAccessRegion(admin, report.region);
+
+    const reporter = report.isAnonymous ? null : await ctx.db.get(report.userId);
+    const officer =
+      report.assignedOfficerId !== undefined
+        ? await ctx.db.get(report.assignedOfficerId)
+        : null;
+
+    return {
+      report: redactForAdmin(report),
+      reporter:
+        reporter === null
+          ? null
+          : {
+              fullName: reporter.fullName,
+              phoneNumber: reporter.phoneNumber,
+              email: reporter.email,
+            },
+      officer:
+        officer === null ? null : { _id: officer._id, fullName: officer.fullName },
+      evidence: await imageUrls(ctx, report.evidenceImageIds, report.evidenceUrls),
     };
   },
 });

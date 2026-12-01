@@ -33,13 +33,13 @@ export function DataTable({
   const actionIndex = onAction ? columns.length - 1 : -1;
 
   return (
-    <div className="overflow-hidden rounded-lg border border-[var(--color-operations-border)] bg-[var(--color-operations-panel)]">
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className="overflow-x-auto">
         <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-          <thead className="bg-[#061927] text-xs uppercase tracking-wide text-slate-400">
+          <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
             <tr>
               {columns.map((column) => (
-                <th className="whitespace-nowrap px-4 py-3 font-bold" key={column}>
+                <th className="whitespace-nowrap px-4 py-3 font-semibold" key={column}>
                   {column}
                 </th>
               ))}
@@ -48,19 +48,19 @@ export function DataTable({
           <tbody>
             {isLoading
               ? Array.from({ length: 5 }).map((_, rowIndex) => (
-                  <tr className="border-t border-[var(--color-operations-border)]" key={`loading-${rowIndex}`}>
+                  <tr className="border-t border-slate-100" key={`loading-${rowIndex}`}>
                     {columns.map((column) => (
                       <td className="px-4 py-3" key={`${column}-${rowIndex}`}>
-                        <span className="block h-4 w-full max-w-28 animate-pulse rounded bg-slate-700" />
+                        <span className="block h-4 w-full max-w-28 animate-pulse rounded bg-slate-200" />
                       </td>
                     ))}
                   </tr>
                 ))
               : null}
             {!isLoading && rows.length === 0 ? (
-              <tr className="border-t border-[var(--color-operations-border)]">
+              <tr className="border-t border-slate-100">
                 <td
-                  className="px-4 py-8 text-center text-sm text-slate-400"
+                  className="px-4 py-8 text-center text-sm text-slate-500"
                   colSpan={columns.length}
                 >
                   {emptyMessage}
@@ -70,14 +70,14 @@ export function DataTable({
             {!isLoading &&
               rows.map((row) => (
                 <tr
-                  className="border-t border-[var(--color-operations-border)] transition hover:bg-[var(--color-operations-panel-subtle)]"
+                  className="border-t border-slate-100 transition hover:bg-slate-50"
                   key={row.id}
                 >
                   {row.cells.map((cell, index) => (
                     <td className="px-4 py-3" key={`${row.id}-${index}`}>
                       {index === actionIndex ? (
                         <button
-                          className="inline-flex h-8 items-center gap-2 whitespace-nowrap rounded-md border border-[var(--color-operations-border)] px-2.5 text-xs font-bold text-slate-200 transition hover:border-[var(--color-brand)] hover:text-[var(--color-brand)] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-[var(--color-operations-border)] disabled:hover:text-slate-200"
+                          className="inline-flex h-8 items-center gap-2 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:border-blue-400 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-slate-200 disabled:hover:text-slate-700"
                           disabled={isActionDisabled?.(row) === true}
                           onClick={() => onAction?.(row)}
                           type="button"
@@ -93,8 +93,8 @@ export function DataTable({
                         <span
                           className={
                             index === 0
-                              ? "whitespace-nowrap font-bold text-white"
-                              : "text-slate-300"
+                              ? "whitespace-nowrap font-semibold text-slate-900"
+                              : "text-slate-600"
                           }
                         >
                           {cell}
@@ -108,9 +108,9 @@ export function DataTable({
         </table>
       </div>
       {!isLoading && loadMore?.canLoadMore ? (
-        <div className="flex justify-center border-t border-[var(--color-operations-border)] bg-[#061927] p-3">
+        <div className="flex justify-center border-t border-slate-100 bg-slate-50 p-3">
           <button
-            className="h-9 rounded-md border border-[var(--color-operations-border)] px-4 text-sm font-bold text-slate-200 transition hover:border-[var(--color-brand)] hover:text-[var(--color-brand)] disabled:opacity-60"
+            className="h-9 rounded-md border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-blue-400 hover:text-blue-600 disabled:opacity-60"
             disabled={loadMore.isLoadingMore}
             onClick={loadMore.onLoadMore}
             type="button"

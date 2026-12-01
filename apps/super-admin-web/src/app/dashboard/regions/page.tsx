@@ -62,7 +62,7 @@ export default function RegionsPage() {
     <div className="flex flex-col gap-6">
       <PageHeader eyebrow="Regional coverage" title="All Regions">
         <button
-          className="inline-flex h-10 items-center gap-2 rounded-md bg-[var(--color-brand)] px-4 text-sm font-bold text-[#03111d] transition hover:opacity-90"
+          className="inline-flex h-10 items-center gap-2 rounded-md bg-blue-600 px-4 text-sm font-semibold text-white transition hover:bg-blue-700"
           onClick={() => setIsModalOpen(true)}
           type="button"
         >

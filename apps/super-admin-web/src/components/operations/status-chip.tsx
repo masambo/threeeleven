@@ -4,7 +4,7 @@ const toneClasses: Record<Tone, string> = {
   brand: "border-[var(--color-brand)]/40 bg-[var(--color-brand)]/10 text-[var(--color-brand)]",
   emergency:
     "border-[var(--color-emergency)]/40 bg-[var(--color-emergency)]/10 text-[var(--color-emergency)]",
-  muted: "border-slate-500/30 bg-slate-500/10 text-slate-300",
+  muted: "border-slate-300 bg-slate-100 text-slate-600",
   safety:
     "border-[var(--color-safety)]/40 bg-[var(--color-safety)]/10 text-[var(--color-safety)]",
   warning:

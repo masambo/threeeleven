@@ -2,12 +2,12 @@
 
 import { api } from "@311-security/backend/convex/_generated/api";
 import type { Doc, Id } from "@311-security/backend/convex/_generated/dataModel";
-import { usePaginatedQuery, useMutation, useQuery } from "convex/react";
+import { usePaginatedQuery, useQuery } from "convex/react";
 import { useState } from "react";
 import { DataTable, loadMoreFrom } from "@/components/operations/data-table";
+import { ReportDetail } from "@/components/details/report-detail";
 import { MetricCard } from "@/components/operations/metric-card";
 import { PageHeader } from "@/components/operations/page-header";
-import { useAction } from "@/components/operations/toast";
 import type { DataTableRow } from "@/lib/table-rows";
 import { crimeReportRows, formatLabel } from "@/lib/live-operations-data";
 
@@ -20,20 +20,13 @@ const STATUS_FILTERS: Array<ReportStatus | "all"> = [
   "closed",
 ];
 
-const NEXT_STATUS: Partial<Record<ReportStatus, ReportStatus>> = {
-  pending: "investigating",
-  investigating: "resolved",
-  resolved: "closed",
-};
-
 function countLabel(value: number | undefined, capped: boolean | undefined) {
   if (value === undefined) return "…";
   return capped && value >= 1000 ? "1000+" : String(value);
 }
 
 export default function ReportsPage() {
-  const updateStatus = useMutation(api.crimeReports.updateStatus);
-  const { run, isRunning } = useAction();
+  const [openReportId, setOpenReportId] = useState<Id<"crimeReports"> | null>(null);
   const [statusFilter, setStatusFilter] = useState<ReportStatus | "all">("all");
   const reports = usePaginatedQuery(
     api.crimeReports.listForAdmin,
@@ -41,22 +34,6 @@ export default function ReportsPage() {
     { initialNumItems: 25 },
   );
   const counts = useQuery(api.crimeReports.counts);
-
-  const handleAction = (row: DataTableRow) => {
-    const report = reports.results.find((item) => item._id === row.id);
-    const nextStatus = report ? NEXT_STATUS[report.status] : undefined;
-    if (!report || !nextStatus) {
-      return;
-    }
-    void run(
-      () =>
-        updateStatus({
-          reportId: row.id as Id<"crimeReports">,
-          status: nextStatus,
-        }),
-      `Report ${row.cells[0]} marked ${formatLabel(nextStatus).toLowerCase()}`,
-    );
-  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -109,15 +86,17 @@ export default function ReportsPage() {
             ? "No crime reports in your region yet"
             : `No ${statusFilter} reports`
         }
-        isActionDisabled={(row) => {
-          const report = reports.results.find((item) => item._id === row.id);
-          return isRunning || !report || NEXT_STATUS[report.status] === undefined;
-        }}
         isLoading={reports.status === "LoadingFirstPage"}
         loadMore={loadMoreFrom(reports)}
-        onAction={handleAction}
-        rows={crimeReportRows(reports.results)}
+        onAction={(row: DataTableRow) => setOpenReportId(row.id as Id<"crimeReports">)}
+        rows={crimeReportRows(reports.results).map((row) => ({
+          ...row,
+          action: "Open",
+          cells: [...row.cells.slice(0, -1), "Open"],
+        }))}
       />
+
+      <ReportDetail onClose={() => setOpenReportId(null)} reportId={openReportId} />
     </div>
   );
 }

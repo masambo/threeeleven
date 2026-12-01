@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useMemo } from "react";
 import { BarChart, DonutChart } from "@/components/operations/charts";
+import { ConnectionStatus } from "@/components/operations/connection-status";
 import { MapPanel } from "@/components/operations/map-panel";
 import { StatCard } from "@/components/operations/stat-card";
 import {
@@ -22,7 +23,6 @@ import {
   timeAgo,
 } from "@/lib/live-operations-data";
 
-const SPARKLINE_FALLBACK = [3, 6, 4, 8, 5, 9, 7, 11, 8, 12];
 
 // ── Strict blue + supporting status palette ─────────────────────────
 const COLORS = {
@@ -51,6 +51,8 @@ export default function DashboardPage() {
   const dangerZonesResult = useQuery(api.dangerZones.active, LIST_PAGE_ARGS);
   const emergencyTrails = useQuery(api.emergencyAlerts.trailsForAdmin, {});
   const reportCounts = useQuery(api.crimeReports.counts);
+  // Real per-day counts for the last 10 days (sparklines).
+  const trends = useQuery(api.dashboard.dailyTrends, { days: 10 });
   const regions = useQuery(api.regions.list);
 
   const emergencyAlerts = pageItems(emergencyAlertsResult);
@@ -175,10 +177,7 @@ export default function DashboardPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 rounded-full border border-green-200 bg-green-50 px-3 py-1.5 text-xs font-semibold text-green-700">
-          <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
-          Live data stream
-        </div>
+        <ConnectionStatus />
       </header>
 
       {/* ── Stat cards row ── */}
@@ -187,9 +186,9 @@ export default function DashboardPage() {
           accent={COLORS.primary}
           icon={ShieldAlert}
           label="Active Emergencies"
-          sparkline={SPARKLINE_FALLBACK}
+          sparkline={trends?.emergencies}
           trend={{
-            direction: activeEmergencies > 0 ? "up" : "flat",
+            direction: trendDirection(trends?.emergencies),
             label:
               activeEmergencies > 0
                 ? `${activeEmergencies} need attention`
@@ -201,9 +200,9 @@ export default function DashboardPage() {
           accent={COLORS.primary}
           icon={ClipboardList}
           label="Pending Reports"
-          sparkline={[2, 4, 3, 5, 6, 4, 7, 8, 6, 9]}
+          sparkline={trends?.reports}
           trend={{
-            direction: pendingReports > 5 ? "up" : "flat",
+            direction: trendDirection(trends?.reports),
             label: `${pendingReports} awaiting review`,
           }}
           value={pendingReports}
@@ -212,19 +211,18 @@ export default function DashboardPage() {
           accent={COLORS.primary}
           icon={Megaphone}
           label="Safety Alerts"
-          sparkline={[1, 2, 4, 3, 5, 4, 6, 5, 7, 6]}
-          trend={{ direction: "up", label: `${activeSafetyAlerts} published` }}
-          value={safetyAlerts.length}
+          sparkline={trends?.safetyAlerts}
+          trend={{
+            direction: trendDirection(trends?.safetyAlerts),
+            label: `${activeSafetyAlerts} live`,
+          }}
+          value={activeSafetyAlerts}
         />
         <StatCard
           accent={COLORS.primary}
           icon={Users}
-          label="Active Regions"
-          sparkline={[8, 9, 10, 11, 12, 12, 13, 13, 14, 14]}
-          trend={{
-            direction: regionItems.length > 0 ? "up" : "flat",
-            label: `${regionItems.length} coverage zones`,
-          }}
+          label="Regions"
+          trend={{ direction: "flat", label: "Configured coverage areas" }}
           value={regionItems.length}
         />
       </div>
@@ -413,6 +411,15 @@ export default function DashboardPage() {
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────
+
+/** Compares the newer half of a daily series with the older half. */
+function trendDirection(series: number[] | undefined): "up" | "down" | "flat" {
+  if (series === undefined || series.length < 2) return "flat";
+  const half = Math.floor(series.length / 2);
+  const older = series.slice(0, half).reduce((sum, value) => sum + value, 0);
+  const newer = series.slice(-half).reduce((sum, value) => sum + value, 0);
+  return newer > older ? "up" : newer < older ? "down" : "flat";
+}
 
 function DashboardCard({
   children,

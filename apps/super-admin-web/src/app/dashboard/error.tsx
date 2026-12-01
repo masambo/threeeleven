@@ -16,14 +16,16 @@ export default function DashboardError({
   }, [error]);
 
   return (
-    <div className="mx-auto flex max-w-lg flex-col items-center gap-3 rounded-lg border border-red-500/40 bg-[var(--color-operations-panel)] p-8 text-center">
-      <span className="grid h-12 w-12 place-items-center rounded-full bg-red-500/10 text-red-400">
+    <div className="mx-auto flex max-w-lg flex-col items-center gap-3 rounded-2xl border border-red-200 bg-white p-8 text-center shadow-sm">
+      <span className="grid h-12 w-12 place-items-center rounded-full bg-red-50 text-red-600">
         <AlertTriangle aria-hidden size={22} />
       </span>
-      <h2 className="text-lg font-semibold text-white">This page couldn&apos;t load</h2>
-      <p className="text-sm text-slate-300">{errorMessage(error)}</p>
+      <h2 className="text-lg font-semibold text-slate-900">
+        This page couldn&apos;t load
+      </h2>
+      <p className="text-sm text-slate-600">{errorMessage(error)}</p>
       <button
-        className="mt-2 inline-flex h-10 items-center gap-2 rounded-md bg-[var(--color-brand)] px-4 text-sm font-bold text-[#03111d] transition hover:opacity-90"
+        className="mt-2 inline-flex h-10 items-center gap-2 rounded-md bg-blue-600 px-4 text-sm font-semibold text-white transition hover:bg-blue-700"
         onClick={() => unstable_retry()}
         type="button"
       >

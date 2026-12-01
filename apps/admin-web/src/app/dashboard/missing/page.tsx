@@ -2,41 +2,23 @@
 
 import { api } from "@311-security/backend/convex/_generated/api";
 import type { Id } from "@311-security/backend/convex/_generated/dataModel";
-import { usePaginatedQuery, useMutation, useQuery } from "convex/react";
+import { usePaginatedQuery, useQuery } from "convex/react";
+import { useState } from "react";
+import { MissingDetail } from "@/components/details/missing-detail";
 import { DataTable, loadMoreFrom } from "@/components/operations/data-table";
 import { MetricCard } from "@/components/operations/metric-card";
 import { PageHeader } from "@/components/operations/page-header";
-import { useAction } from "@/components/operations/toast";
 import type { DataTableRow } from "@/lib/table-rows";
 import { missingReportRows } from "@/lib/live-operations-data";
 
 export default function MissingReportsPage() {
-  const reviewReport = useMutation(api.missingReports.review);
-  const { run, isRunning } = useAction();
+  const [openReportId, setOpenReportId] = useState<Id<"missingReports"> | null>(null);
   const reports = usePaginatedQuery(
     api.missingReports.listForAdmin,
     {},
     { initialNumItems: 25 },
   );
   const counts = useQuery(api.missingReports.counts);
-
-  const isPending = (row: DataTableRow) =>
-    reports.results.find((item) => item._id === row.id)?.status === "pending";
-
-  const handleAction = (row: DataTableRow) => {
-    if (!isPending(row)) {
-      return;
-    }
-    void run(
-      () =>
-        reviewReport({
-          reportId: row.id as Id<"missingReports">,
-          status: "approved",
-          adminNotes: "Approved from admin review queue",
-        }),
-      `${row.cells[0]} approved and published`,
-    );
-  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -63,13 +45,21 @@ export default function MissingReportsPage() {
       <DataTable
         columns={["ID", "Type", "Region", "Status", "Submitted", "Action"]}
         emptyMessage="No missing or lost reports yet"
-        isActionDisabled={(row) => isRunning || !isPending(row)}
         isLoading={reports.status === "LoadingFirstPage"}
         loadMore={loadMoreFrom(reports)}
-        onAction={handleAction}
-        rows={missingReportRows(reports.results)}
+        onAction={(row: DataTableRow) => setOpenReportId(row.id as Id<"missingReports">)}
+        rows={missingReportRows(reports.results).map((row) => ({
+          ...row,
+          action: row.action === "Approve & publish" ? "Review" : "Open",
+          cells: [
+            ...row.cells.slice(0, -1),
+            row.action === "Approve & publish" ? "Review" : "Open",
+          ],
+        }))}
         statusColumns={[3]}
       />
+
+      <MissingDetail onClose={() => setOpenReportId(null)} reportId={openReportId} />
     </div>
   );
 }

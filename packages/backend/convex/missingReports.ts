@@ -8,6 +8,7 @@ import {
   requireAdmin,
   requireUser,
 } from "./auth";
+import { imageUrls } from "./crimeReports";
 import { notifyAdmins, notifyUser } from "./notificationHelpers";
 
 const reportType = v.union(
@@ -220,5 +221,33 @@ export const review = mutation({
       });
     }
     return report;
+  },
+});
+
+/** Full report with reporter contact and photos, in the admin's scope. */
+export const getForAdmin = query({
+  args: {
+    reportId: v.id("missingReports"),
+  },
+  handler: async (ctx, args) => {
+    const admin = await requireAdmin(ctx);
+    const report = await ctx.db.get(args.reportId);
+    if (report === null) {
+      return null;
+    }
+    assertAdminCanAccessRegion(admin, report.region);
+    const reporter = await ctx.db.get(report.userId);
+    return {
+      report,
+      reporter:
+        reporter === null
+          ? null
+          : {
+              fullName: reporter.fullName,
+              phoneNumber: reporter.phoneNumber,
+              email: reporter.email,
+            },
+      photos: await imageUrls(ctx, report.photoImageIds, report.photoUrls),
+    };
   },
 });

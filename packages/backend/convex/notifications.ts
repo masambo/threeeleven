@@ -131,3 +131,36 @@ export const fanOutToActiveUsers = internalMutation({
     return null;
   },
 });
+
+/** Unread count for the bell badge (capped at 100). */
+export const unreadCount = query({
+  args: {},
+  handler: async (ctx) => {
+    const user = await requireUser(ctx);
+    const unread = await ctx.db
+      .query("notifications")
+      .withIndex("by_userId_and_isRead", (q) =>
+        q.eq("userId", user._id).eq("isRead", false),
+      )
+      .take(100);
+    return unread.length;
+  },
+});
+
+/** Marks up to 200 unread notifications as read; returns how many changed. */
+export const markAllRead = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const user = await requireUser(ctx);
+    const unread = await ctx.db
+      .query("notifications")
+      .withIndex("by_userId_and_isRead", (q) =>
+        q.eq("userId", user._id).eq("isRead", false),
+      )
+      .take(200);
+    for (const notification of unread) {
+      await ctx.db.patch(notification._id, { isRead: true });
+    }
+    return unread.length;
+  },
+});

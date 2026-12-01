@@ -371,3 +371,63 @@ export const markSafe = mutation({
     return await ctx.db.get(alert._id);
   },
 });
+
+/**
+ * Everything a responder needs for one SOS: who raised it, how to reach
+ * them and their emergency contacts, and the recent live trail.
+ */
+export const getForAdmin = query({
+  args: {
+    alertId: v.id("emergencyAlerts"),
+  },
+  handler: async (ctx, args) => {
+    const admin = await requireAdmin(ctx);
+    const alert = await ctx.db.get(args.alertId);
+    if (alert === null) {
+      return null;
+    }
+    assertAdminCanAccessRegion(admin, alert.region);
+
+    const [person, contacts, recentPoints] = await Promise.all([
+      ctx.db.get(alert.userId),
+      ctx.db
+        .query("emergencyContacts")
+        .withIndex("by_userId_and_isActive", (q) =>
+          q.eq("userId", alert.userId).eq("isActive", true),
+        )
+        .take(5),
+      ctx.db
+        .query("emergencyLocationPoints")
+        .withIndex("by_alertId_and_recordedAt", (q) =>
+          q.eq("alertId", alert._id),
+        )
+        .order("desc")
+        .take(300),
+    ]);
+
+    return {
+      alert,
+      person:
+        person === null
+          ? null
+          : {
+              fullName: person.fullName,
+              phoneNumber: person.phoneNumber,
+              email: person.email,
+            },
+      contacts: contacts
+        .sort((a, b) => a.priority - b.priority)
+        .map((contact) => ({
+          name: contact.name,
+          phoneNumber: contact.phoneNumber,
+          relationship: contact.relationship,
+        })),
+      trail: recentPoints.reverse().map((point) => ({
+        latitude: point.latitude,
+        longitude: point.longitude,
+        accuracy: point.accuracy,
+        recordedAt: point.recordedAt,
+      })),
+    };
+  },
+});
